@@ -1,0 +1,876 @@
+# The engine's CI on Bazel
+
+How a LUCI builder builds and tests the engine with Bazel through the
+unchanged `engine_v2` recipe, what that costs, and what a recipe change would
+buy. Everything here lives in this repository.
+
+## What the recipe does, and where this repository gets a word in
+
+The `engine_v2/builder` recipe (flutter/recipes, `recipes/engine_v2/builder.py`
+and `recipe_modules/build_util`) builds one build of a builder file
+(`ci/builders/<name>.json`) in a fixed sequence, every step of which runs a
+file of this checkout:
+
+1. `gclient sync` of the checkout with the build's `gclient_variables`, into
+   the bot's persistent `builder` cache (bot_update cleans untracked files,
+   not ignored ones; `clobber` wipes the cache).
+2. `python3 flutter/tools/gn <the build's gn flags>` (plus `--no-goma --no-rbe`
+   for an official build, `--no-lto` under the `no_lto` property,
+   `--rbe-server-address=...` with `--rbe`, `--gn-args=engine_version=...` on
+   the monorepo project).
+3. `<checkout>/third_party/ninja/ninja -C out/<config> [-j N] <ninja targets>`.
+4. The build's `tests`: `[language] <checkout>/<script> <parameters>`, from
+   `engine/src/flutter`, with `FLUTTER_LOGS_DIR` and the step's `env`;
+   `testing/run_tests.py --variant <dir> --type ...` among them.
+5. The build's `generators` (scripts over `out/<dir>`), then its `archives`
+   (files under `out/<dir>/zip_archives/...`, uploaded to a GCS prefix the
+   `realm` picks), then a CAS archive of `out/<name>` for the global steps.
+
+Steps 2 and 4 are scripts of this repository; step 3 runs whatever
+`build.ninja` step 2 left in the directory. That is enough:
+
+- **`tools/gn --bazel`** writes no GN build. It looks the flag list up in
+  `build/bazel/builds.json` -- the converter's table of every build of the
+  builder files, with the Bazel configuration (`ci/builders/configs.bazelrc`)
+  and install target (`ci/builders/BUILD.bazel`) each amounts to -- and writes
+  into the build directory a `build.ninja` with one edge, which runs
+  `bazelisk run --config=<name> //engine/src/flutter/ci/builders:<name> --
+  <dir>` (the build's install: what its ninja targets build, laid into the
+  directory as GN lays it), and a phony edge per ninja target of the build, so
+  that the recipe's `ninja -C out/<dir> <targets>` is satisfied by that one
+  run. Beside it goes `bazel.json`: the configuration, the Bazel suites of the
+  build's test types, the paths.
+- **`testing/run_tests.py`** reads `bazel.json` when it is there and runs each
+  `--type` as `bazelisk test --config=<name> <the type's suites>` -- the
+  suites `ci/builders/BUILD.bazel` already declares per builder (the C++
+  suites of the `engine` type, the Dart tests on flutter_tester, the packages'
+  `dart test`s, the Java tests, ...). A test executable a step runs from the
+  build directory is `run_tests.py --type binaries` in a Bazel build: the
+  Bazel test of the same executable. A `--type` the build runs no Bazel test
+  for is an error, not a silent pass.
+  With the recipe's `--logs-dir` the test command also writes its build
+  events to a temporary file (`--build_event_json_file`), and the logs of
+  the test runs Bazel reports there as failed are copied into the directory
+  CI uploads. The step's exit status is Bazel's, whatever becomes of the
+  copy.
+- **The builder files** carry `--bazel` among each build's flags (and
+  `--no-rbe` in place of `--rbe`, so the recipe starts no reproxy -- Bazel
+  speaks to RBE itself, for a build whose flags then say `--bazel-rbe`
+  (below) -- with `use_rbe: true` kept among the gclient
+  variables for the reclient and cfgs the wrapped GN builds' compiles use,
+  and `download_bazelisk: true`). The Linux engine builders build this way
+  themselves, in
+  place: cocoon admits a new `.ci.yaml` target only as `bringup: true`, which
+  never runs in presubmit, so a build that is to be tested on a PR has to be
+  an existing builder's. A `<file>_bazel.json` variant beside an original is
+  still accepted and checked the same way. The
+  converter refuses a build with `--bazel` that has no configuration or
+  install, and a variant's build that is not, infrastructure flags apart, a
+  build of the original -- which is what `tools/gn --bazel` would refuse on
+  the bot.
+- **bazelisk** comes from `DEPS` under the gclient variable
+  `download_bazelisk` (off by default; the Bazel builds set it), as the
+  CIPD package `infra/3pp/tools/bazelisk`; it fetches the Bazel release
+  `.bazelversion` names. A developer's own bazelisk on `PATH` serves too.
+- **The edge runs the install through `bazel_ci.py install <dir>`**, which
+  reads `bazel.json` and starts bazelisk with every inherited file
+  descriptor above stderr closed. ninja learns that a console-pool command
+  is done when every holder of a pipe it hands the child has closed it; the
+  Bazel server the client starts inherits what the client has and lives on
+  after the command (its idle timeout is hours), and ninja waited on it --
+  the first end-to-end run hung after a finished install. A shell loop over
+  `exec N>&-` did the same on a host whose `/bin/sh` is bash; the bots' is
+  dash, which has no descriptors above 9 (`exec: 10: not found`, the first
+  presubmit run), and Python's `close_fds` has no such limit.
+- **The recipe's `--no-lto`.** cocoon sets the `no_lto` property on the
+  engine builds of a presubmit -- on every one, a release builder's or not
+  (all 127 engine drones of one presubmit run carried it) -- and the recipe
+  appends `--no-lto` to the flags; a build whose own flags lack it matches
+  without it and runs with LTO off
+  (`--//engine/src/flutter/build/bazel:lto=false` after its configuration,
+  in the install and the tests alike: `bazel.json`'s `options`). So no
+  presubmit builds with LTO, full or thin: the LTO builds, the `--thin-lto`
+  builds of `linux_host_engine_test` among them, run in postsubmit alone.
+- **One output root for the install and the tests.** `run_tests.py` runs
+  its Bazel commands from `bazel.json`'s recorded startup and build options
+  rather than recomputing them: computed again from the checkout root they
+  landed two directories above it (`repo_root` of a root), and the tests
+  rebuilt the build in a second output root -- outside the bot's cache,
+  25 GB under a developer's home.
+- **Bazel's state** -- the output root, bazelisk's download, the disk cache
+  -- lives, on a bot, in the task's temporary directory (`TMPDIR`, which the
+  recipe engine sets for every step; swarming removes it with the task).
+  The Bazel commands themselves are given another `TMPDIR`, a directory
+  beside the output root, not the task's, which holds it: Bazel hands its
+  `TMPDIR` to the actions it runs on the bot and its sandbox makes that
+  directory writable, so under the task's a local action could write into
+  the output root -- a browser's font library did, into the fetched runtime
+  sysroot that the tests on the workers take as input
+  (`bazel_environment`; `docs/web_tests.md`, "On CI").
+  Nothing under
+  the checkout outlives a build: the recipe force-mounts the `builder`
+  cache at the start of every build (`repo_util`: `mount_cache('builder',
+  force=True)` clobbers it and downloads a fresh checkout from CAS), and
+  an output root left under the checkout made the next build's clobber
+  take an hour (the first presubmit runs). A developer's state goes under
+  the checkout's `.bazel_ci/` (ignored by git and, through `.bazelignore`,
+  by Bazel's own `//...`), with a disk cache capped at
+  40 GB, because a developer runs a builder file's builds one after another
+  in one checkout and the flags that tell them apart (asan, unoptimized,
+  dart_debug) reach the exec configuration, whose output directory does
+  not spell them -- without the cache each switch rebuilds the host tools
+  (10 minutes between `ci/host_debug` and a second `ci/host_debug_unopt`
+  on 10-31). `BAZEL_CI_HOME` overrides the location. A bot's disk cache is
+  the task's too (`--disk_cache=<TMPDIR>/bazel_ci/disk_cache`), and its repo
+  contents cache is off (test.dart's shards, one command each, run without
+  a disk cache at all: `docs/framework_tests.md`). The root `.bazelrc` keeps both in the home
+  directory, which is the place for a developer's: a Mac bot's home is
+  years old (the try pool on 11-22: 188 Macs, first seen 3.8 years ago at
+  the median, with 200 GB to 1.8 TB free; of 404 Linux bots 364 were VMs
+  less than a day old and 16 older than a month), Bazel collects either
+  cache only in a server that has idled for
+  five minutes, and a bot's exits after five idle minutes or with its task;
+  and a build the infrastructure takes off RBE, an official one above all,
+  would still read what earlier builds on its bot left there. Through the
+  presubmits of 11-21 a bot's disk cache was the home directory's (see
+  below; left as a bonus of the pool). What it gave in the
+  presubmit of 11-21: of 40 Linux installs one found anything in it; of 41
+  Mac installs 28 did, a median of 2,218 actions beside 3,046 from the
+  remote cache -- the objects an earlier build had downloaded for the Mac's
+  local links, which such a build now downloads again -- and at least two
+  of the 41 took their Dart wrap from it, a minute or two each. Within a
+  task the cache does what it did: a
+  test step looks thousands of compiles up in the caches again and finds
+  them there (5,060 in the test step of
+  `mac_ios_debug_unopt_sim_arm64_extension_safe` on 11-21, every one from
+  the disk cache; on a Linux bot, whose links run on the workers, they come
+  from the remote cache, 7,188 in `ci/host_debug_unopt`'s). By their number
+  they are the install's compiles, whose records of the toolchain's headers
+  do not hold from one analysis to the next. The repository cache alone stays in the
+  home directory: downloads by their sha256, checked when read. `--config=ci` (the
+  root `.bazelrc`) keeps the output readable in a log and stamps the build
+  (`--config=stamp`: the checkout's revision and content hash in
+  shell/version, the frameworks' Info.plist and the Maven artifacts' names,
+  read from git as `tools/gn` reads them; a build without it, a
+  developer's, says forty zeros and does not depend on HEAD). A bot's Bazel
+  server exits five minutes after its last command (`--max_idle_secs`):
+  the recipe's process cleanup does not know the detached JVM, which would
+  otherwise idle for hours into the bot's next task. A bot's sandboxes go
+  to `/dev/shm` when it has 16 GB or more there (`--sandbox_base`): a bot's
+  disk is a network one with a low metadata rate. With the sandboxes on it
+  `ci/wasm_release`, whose 12,374 actions all ran on the 32-core bot, took
+  85 minutes; with them in `/dev/shm` the same build took 12.0 and 12.6
+  (GN's takes 8 to 10 there). And the symlink forests the sandboxes lay --
+  and the stash Bazel keeps of them -- made removing an output root a
+  matter of 20 minutes and more: 80 for the recipe's clobber of the builder
+  cache in the second presubmit run, when Bazel's files still lived there
+  (the web engine's orchestrator, which cocoon gives master's 120-minute
+  timeout, not the PR's 240, ran out during the build that followed), and
+  22 between the recipe's last step and the task's end after the 85-minute
+  build, where the next run, its sandboxes in `/dev/shm`, had 9 seconds.
+- **The install runs once per build.** The edge has no inputs ninja could
+  compare, so `tools/gn --bazel` removes the previous run's
+  `bazel_install.stamp` when it writes the directory; a second `ninja` in the
+  same build is "no work to do", as under GN.
+- **`icudtl.dat` is at the root of every install that links ICU**, as GN's
+  `copy_icudata` lays it from `icuuc`'s dependency edge (the install's
+  `flutter_tester` loads it from there without `--icu-data-file-path`).
+
+The shared code is `build/bazel/bazel_ci.py` (`bazel_ci_test.py` tests it;
+`tools/gn_test.py` covers the flag). The module runs under the recipe's
+`python3` with the standard library alone.
+
+The module has a third way in, for tests that are no build directory's:
+`python3 flutter/build/bazel/bazel_ci.py test [--rbe]
+[--prebuilt-engine[=<artifacts>]] [--screenshots] <bazel test arguments>`
+is `bazelisk test
+--config=ci` over the labels given, with the same output root, caches and
+RBE options a build directory's commands have (`--rbe`: the host's, as
+`--bazel-rbe` asks them of a build) and the failed runs' logs copied to the
+recipe's `FLUTTER_LOGS_DIR`. With `--prebuilt-engine` the engine is the one
+in `bin/cache` (`--config=prebuilt_engine`), which `bin/flutter precache`
+lays first, with the artifact sets named (`=web`: the web SDK). In a pull
+request's presubmit that engine has to be the commit's own, which is in
+the try bucket's realm under the commit's revision: cocoon tells the
+framework's shards so, the engine's test builders are told nothing, and
+the module works it out as felt's copy step does (LUCI_CONTEXT's realm is
+`flutter:try`: `FLUTTER_PREBUILT_ENGINE_VERSION` is the checkout's
+revision and `FLUTTER_REALM` is `flutter_archives_v2`; in any other realm,
+and off a bot, the tool's own choice stands). With `--screenshots` the web
+engine's tests record their screenshots in their outputs
+(`--//build_defs/web:record_screenshots`) and, once tests have run, passed
+or not, the module sends them to Flutter Gold: `bazelisk run
+//engine/src/flutter/lib/web_ui:send_screenshots -- --testlogs=<bazelisk
+info bazel-testlogs>`, both under the test command's options
+(`docs/web_tests.md`, "Screenshots for Flutter Gold"). The task's status is
+the tests', or the sending's when the tests passed; a run that ended before
+its tests ran sends nothing. The recipe's tester starts a
+task as a script of the checkout with its parameters, so a builder file's
+global test can be such a task: the web engine's suites are
+(`docs/web_tests.md`).
+
+A build's test step can be one as well, and one is: `ci/host_debug_unopt`
+of `linux_unopt.json` ends with "Tests of the Bazel rules and scripts",
+`bazel_ci.py test //build_defs:tests` -- the unit tests of the rules
+(Starlark's own, and those of the scripts the rules run) and of the
+scripts these steps run, this module's among them.
+They build nothing of the engine and belong to no `--type` of
+run_tests.py, so nothing else on a bot would run them; they run on the bot
+itself, with the output root and caches the build's commands left.
+
+### The sequence by hand
+
+What a bot does, from `engine/src` of a synced checkout
+(`download_bazelisk: true` in the `.gclient`'s custom vars, or bazelisk on
+`PATH`):
+
+```sh
+python3 flutter/tools/gn --target-dir ci/host_debug_unopt --runtime-mode debug \
+    --unoptimized --prebuilt-dart-sdk --asan --dart-debug --no-rbe --no-goma --bazel
+../../third_party/ninja/ninja -C out/ci/host_debug_unopt flutter/tools/font_subset \
+    flutter:unittests flutter/build/dart:dart_sdk flutter/shell/testing sky_engine
+python3 flutter/testing/run_tests.py --variant ci/host_debug_unopt \
+    --type dart,dart-host,engine,font-subset --engine-capture-core-dump
+```
+
+The first command writes `out/ci/host_debug_unopt/build.ninja` and
+`bazel.json`; the second runs the Bazel build and install (the ninja targets
+named are the builder file's, any of them: the one edge satisfies them all);
+the third runs the four types' suites with `--config=ci_host_debug_unopt`.
+`ninja -n` shows the command without running it.
+
+The whole of both sequences (then the `linux_unopt_bazel.json` and
+`linux_host_engine_bazel.json` variants, since folded into the originals), run
+this way on a 24-core
+workstation from a warm output root (10-31, before the GitHub run): every
+`tools/gn --bazel`, ninja and archive step passed -- `ci/host_debug_unopt`'s
+install 1,367 files, its `run_tests.py` 307 of 308 in 68 minutes (the one
+failure is this workstation's GDK leaking under LSAN, a host finding from
+before, not CI's image), `check_build_configs.sh`, the licenses build and
+its test runner, `ci/host_debug`'s 67 files and six archives (36 minutes,
+the GL wrap rerunning), `ci/host_release`'s archive, `verify_exported.dart`
+(0 failing checks, with the recipe's `ENGINE_CHECKOUT_PATH`), `et stamp`.
+Two steps of the originals are worth knowing when reading a run: `tools/
+gn_test.py` wants `prebuilts/SDKs` for its `--ios` case unless
+`LUCI_CONTEXT` is set (as it is on a bot; 6 of 6 with it), and the "test:
+service protocol" step runs from `engine/src/flutter` with a path relative
+to `engine/src`, where `test.dart` prints "Error launching shell" and exits
+0 -- a silent no-op under GN too; the Bazel suite's
+`//engine/src/flutter/shell/testing/vm_service:service_protocol_test` runs
+the test for real, and so does the command from `engine/src`.
+
+### Which builders build with Bazel, and where that stops
+
+- With Bazel, in place: `linux_host_engine` (`ci/host_debug` and
+  `ci/host_release`, their archives, and the global generators -- the
+  symbol-export check, the API docs, the engine stamp), `linux_host_engine_ddm`,
+  `linux_host_engine_test` (the three test builds, their `run_tests.py` types
+  as Bazel suites), `linux_host_desktop_engine`, `linux_arm_host_engine`,
+  `linux_arm_host_desktop_engine`, `linux_android_aot_engine` (and `_ddm`,
+  `_size_exp`), `linux_android_debug_engine` (and `_ddm`), `linux_web_engine`
+  (`ci/wasm_release`), `linux_android_emulator_tests` (the build's APK
+  through the install, and `run_tests.py --type android` as the suite of
+  three `flutter_android_device_test`s, each pushed to the emulator the
+  recipe's `android_virtual_device` context boots before the step and run
+  there whole, as `run_android_tests` did -- `docs/toolchains.md`, "Android"),
+  `linux_clang_tidy` (each of its two builds lints itself -- the
+  install of everything, then `ci/clang_tidy.sh --variant <build>
+  --lint-all` as the build's own test step on a 32-core drone, which makes
+  the compile database from the build's action graph
+  (`compile_commands.py --build-directory --build`: the generated headers
+  the remote actions left on the workers fetched first) and lints the whole
+  variant; GN's five tester drones over a CAS archive of the build directory
+  cannot work here, the database naming the builder's own execution root,
+  so the four host shards' work runs on one drone and the Android build lints
+  every file of its own database rather than its share of the host's
+  intersection -- more files, one drone fewer. On the
+  bots: the host drone 16:39 (the install 0:55 from the remote cache,
+  the lint step 12:14 -- the database in 1:34, clang-tidy the rest on 32
+  cores), the Android drone 8:48 (the lint step 3:54), the builder 17:53
+  against GN's 15–22; the database is GN's default target's closure in the
+  build's own configuration), `mac_clang_tidy`
+  (the same shape for the macOS host and iOS simulator variants; the
+  Apple toolchains' remote-compile wrapper in the commands resolves to the
+  Mac's clang, where clang-tidy is; it lints the drones' arm64 rather than
+  tools/gn's x64 default -- on a 16-core Mac the host variant's lint is 9:07
+  over 1,077 files and the simulator's 2:17 over 491 -- which turned up one
+  arm64-only analyzer report in a vendored header, off for its directory.
+  The database lists the Objective-C compiles beside the C++ ones
+  (`flutter_objc_library`'s `ObjcCompile` actions; the build of the
+  database's targets runs them through the rule's `compilation_outputs`
+  group, and so makes the Swift-generated headers they include): 132 such
+  files in the host variant's lint and 94 in the simulator's, without a
+  finding on a Mac, and with them the host variant lints GN's files but
+  one, a tool's `main` that Bazel compiles for the build machine alone.
+  On the bots the host drone took 31
+  min, its lint 23 of them on the Mac bot's cores, against GN's 25–28 for
+  the whole builder with four tester drones; the host variant is now built on
+  two drones that each lint one half of the same database --
+  `--shard-id`, `--shard-variants` naming the drone's own -- the second's
+  install from the remote cache: on the bots each host drone 22:11
+  (the build 3:38, its half of the lint 12:33), the builder 23:27; the
+  Linux builder 15:56 the same run), and
+  `linux_unopt`'s builds but one. A try build's
+  archives go where they always went for a try build (the recipe's archives
+  module routes the try bucket to `flutter_archives_v2`, never to the release
+  bucket the tool downloads from). `linux_unopt`'s first build also carries
+  the step that keeps the generated files honest, "Check generated Bazel
+  files" (`ci/check_generated_bazel_files.sh`: `gn_to_bazel --check` on the
+  checkout's prebuilt Dart SDK, without buildifier, about a minute; a
+  `BUILD.gn` or builder-file change that was not regenerated fails there).
+- Still GN, and why: `linux_unopt`'s `ci/host_debug_no_prebuilt_dart_sdk`
+  (the Dart SDK from source; `--config=host_debug_no_prebuilt_dart_sdk`
+  exists for a developer, a cold bot has no time for it);
+  `local_engine_builds` (local_engine.json's builds
+  are `bazel build` targets without installs); the Fuchsia builders;
+  `linux_riscv_host_engine` (the Bazel build has no riscv64 Linux
+  platform); the
+  standalone file `linux_benchmarks` -- deliberately: it is postsubmit
+  only and uploads the engine's benchmark series (`generate_metrics.sh`
+  over nine executables of the build directory, `upload_metrics.sh` to
+  Datastore); another toolchain configuration under them is a baseline
+  change for the perf owners to want, and a first run on Bazel would be a
+  real upload with no presubmit before it (a dry run needs a bringup
+  builder or `led`), so it waits for that conversation
+  (`linux_clangd` and `mac_clangd`
+  build with Bazel: the install lays font_subset, and a
+  `compile_commands.py --build-targets=//engine/src/flutter/assets:assets_fixtures`
+  step writes the database and the one generated source `clangd_check`
+  reads; on the bots the Linux builder 6:21–6:40 and the Mac 7:26–7:57;
+  `linux_license`
+  builds with Bazel: its `--enable-minimal-linux`, which only
+  spares GN's pkg-config on a bot without the desktop's packages, asks for
+  what the sysroot-based build has already, and its test runner runs as
+  `run_tests.py --type binaries` as the Mac licenses builder's does).
+  Every Windows build of CI is Bazel's ("Windows", below). The Mac engine
+  builders build this way
+  (`mac_host_engine`, `mac_android_aot_engine`, `mac_ios_engine` and
+  `_ddm`), and so do the eight standalone Mac test builders that replaced
+  `mac_unopt.json` (#195868, #196027: `ci/builders/standalone/mac_*.json`,
+  one build a file, which the converter reads as builder files of one
+  build -- `withStandaloneBuilds`), and the ninth of that kind, which
+  upstream added since: `mac_ios_debug_unopt_sim_arm64_embedder_api`
+  (#198099), the iOS simulator builder with `--enable-embedder-api` on its
+  two test steps. For that flag `run_tests.py --type objc` and
+  `run_ios_tests.sh` test another scheme of their Xcode project, and each
+  scheme has its Bazel test (`ios_unit_tests_embedder_api`,
+  `ios_scenario_tests_embedder_api`); `builds.json` lists the build's
+  `objc` type under the flag (`embedder_api_types`), `run_tests.py` under
+  Bazel takes the flag for a type the build has so and refuses it for any
+  other, and a step with the flag that no Bazel test runs fails the
+  converter's check on a `--bazel` build.
+  `tools/gn --bazel` knows the host: the Mac builders switched as the Linux
+  ones did, in place.
+- Steps left out of a Bazel build: the malioc diff (GN's Mali offline
+  compiler analysis), and `linux_host_engine_test`'s benchmark-metrics dry
+  runs (`generate_metrics.sh` and `upload_metrics.sh --no-upload` run
+  benchmark executables from the directory, which the install does not lay:
+  the `benchmarks` type runs them as Bazel tests; the real upload is
+  `linux_benchmarks`, GN). The licenses test runner, an executable the
+  original ran from the directory, runs as `run_tests.py --type binaries`
+  (the Linux and the Mac licenses builds alike: the recipe runs a step's
+  path as it is, and the install lays no test, so the converter refuses a
+  `--bazel` build with such a step).
+- Global tests (`tests` at the top of a builder file, run on tester drones
+  against the CAS archive of `out/<name>`) stay what they are: a tester
+  drone has the installed directory, laid out as GN lays it, and not the
+  Bazel outputs, so the Bazel builds keep their tests local to the
+  builder's drone. Two global tests are the Bazel build's own, since they
+  need no build directory: the web engine's Chrome and Firefox suites
+  (`linux_web_engine_test.json`'s `Linux run chrome suites under Bazel`
+  and `Linux run firefox suites under Bazel`, in place of felt's own runs
+  of them but for one Chrome suite) are each one `bazel_ci.py test` task on a
+  tester drone (above; `docs/web_tests.md`, "On CI").
+- Remote execution on a Linux bot, and no state between builds on the bot
+  itself (the recipe clobbers the checkout; a named cache for Bazel's
+  output root is an infra change, below). A Linux bot's builds run their
+  actions on Flutter's RBE instance -- the one the GN builds' reclient
+  uses, named in the builders' `$flutter/rbe` property -- as the root
+  `.bazelrc`'s `build:rbe`
+  (`--remote_executor=grpcs://remotebuildexecution.googleapis.com`,
+  `--remote_instance_name=projects/flutter-rbe-prod/instances/default`,
+  the builders' debian11 `container-image` as the default execution
+  properties, their `rbe_jobs` as `--jobs=200`,
+  `--google_default_credentials`: the emulated GCE metadata server every
+  LUCI bot has, which is how reclient authenticates there too), which
+  bazel_ci.py adds to a build whose flags say RBE (a Mac sends its compiles
+  alone, below: the workers are Linux x64). The flags say it as they say
+  it for a GN build, and the last one decides: `--rbe` and `--no-rbe`,
+  tools/gn's own, and `--bazel-rbe` and `--no-bazel-rbe`, which ask the
+  same of the Bazel build without the recipe's reclient proxy (the recipe
+  starts one around ninja unless the flags hold `--no-rbe`). A builder
+  file's Bazel build that upstream runs with `--rbe` is `... --no-rbe
+  --bazel --bazel-rbe`. Nothing else makes a bot's build remote, so the
+  builds the infrastructure wants off RBE are off it, and off the remote
+  cache with it: an official build, to whose flags the recipe appends
+  `--no-goma --no-rbe`; a prod build whose `postsubmit_overrides` say
+  `--no-rbe` (upstream's Mac ones: the Mac artifacts are built without
+  RBE); and a build upstream runs with `--no-rbe` (`ci/wasm_release`, the
+  license and the clangd builds), which carries no `--bazel-rbe`. Off a
+  bot `--bazel-rbe` is `build:rbe_dev`, given `gcloud auth
+  application-default login`: the same with the links on the machine,
+  where an edit's link takes a few seconds instead of a minute.
+  test.dart's shards, which build no artifact, have three switches of
+  their own (`--bazel-rbe` / `--no-bazel-rbe`, `FLUTTER_BAZEL_RBE=0` in
+  the environment, `kBazelRbeOnBots` in dev/bots/bazel.dart). The compiles,
+  links, kernel compiles and snapshots run on the
+  workers, 200 at a time where a try bot has 8 cores, and their results
+  stay in the instance's cache for every later build, so a bot's build
+  repeats nothing another bot has done since the inputs last changed. What
+  stays on the bot: the wrapped GN builds (the Dart runtime, the GL stack:
+  `gn_build.bzl`'s `no-remote-exec`, their inputs being a synced tree --
+  `ninja -j8` 442 s for the Dart runtime on an 8-core bot, 84–155 s on 32
+  cores, before their compiles went to the workers, next) and the engine's
+  tests (a display, a GPU, a device: run_tests.py's `TEST_OPTIONS`,
+  `--strategy=TestRunner=sandboxed,local`). The wrapped builds run on the
+  bot, but their compiles do not: the action runs reclient's
+  proxy around ninja as the recipe ran it around a GN build (`gn_build.py`'s
+  Reproxy: `bootstrap --re_proxy=reproxy --cfg=reclient-linux.cfg`, a socket
+  of its own under the sandbox's /tmp, logs and the dependency cache under
+  the action's scratch, and `bootstrap --shutdown`), GN's `use_rbe` with the
+  engine's `rewrapper-linux-x64.cfg` and `remote_local_fallback`, 80 ninja
+  jobs a core; @reclient and @reclient_cfgs (the two DEPS packages
+  gclient's `use_rbe` syncs, back on in the Linux Bazel builders' files for
+  that) are laid under the GN root where rbe.gni and the Linux toolchain's
+  wrapper scripts expect them. The flag is
+  `--//engine/src/flutter/build/bazel:wrap_rbe`, which bazel_ci.py adds
+  with `--config=rbe`. The proxy's credentials: a Bazel action sees none
+  of the task's environment, so bazel_ci.py writes the task's emulated
+  metadata server (`GCE_METADATA_HOST=127.0.0.1:<port>` and its two
+  aliases, `RBE_use_gce_credentials=true`) to
+  `~/.cache/flutter_engine_bazel/wrap_rbe_env.json` before every Bazel
+  command on a bot, and gn_build.py gives it to the proxy, read at run
+  time rather than as an input (the port would otherwise re-key the wrap
+  every task) -- the first presubmit with it had every wrap fail with
+  "insufficient authentication scopes": reclient's Application Default
+  Credentials had found the VM's own metadata server. A developer's
+  sandbox has `--action_env=GOOGLE_APPLICATION_CREDENTIALS=<the gcloud ADC
+  file>` instead (not `--action_env=HOME`, which makes the Dart SDK's own
+  `dart compile` write telemetry into a read-only home). Without the file
+  or the variable, or when the proxy cannot start, the wrap compiles
+  locally and says so in its log (a proxy without credentials fails every
+  compile outright; `remote_local_fallback` does not cover
+  Unauthenticated). Measured from a workstation in the
+  sandbox: the Dart runtime's 2,252 compiles all through the proxy, 77 s of
+  ninja when they are reclient cache hits (about 2.5 minutes when they
+  execute), the action 2:20 with its tree, digests and the local Dart
+  snapshot steps. The framework shards' tests are
+  another matter: the headless ones -- the framework's under
+  `flutter_tester`, the pure-Dart packages', the tool's unit tests (its
+  general shard and the hermetic half of its commands shard) -- run on
+  the workers too,
+  and the bot downloads their logs and results rather than their
+  kernels (50 MB each, 40 GB a shard); what stays on the bot there is
+  tagged `no-remote-exec` by `dart_test.bzl` and `flutter_test.bzl` (a
+  test that may reach the network, drives a browser or a display, runs a
+  tool of the host -- the tool's other shards -- or is named in a suite's
+  `network` or `host` list: of the tool's unit tests cache_test,
+  ios_device_start_prebuilt_test and regress_176018_test reach the
+  network and os_utils_test runs `unzip`; dev/tools' engine-version tests
+  run `git` and its update_dart_sdk_test `curl` and `unzip`, devicelab's
+  runner_test starts thirty VMs). A `dart_test` that stays on the bot
+  compiles there too -- the tag is the target's, the compile one of its
+  actions -- so those shards of the tool's compile their tests' kernels
+  where they run them; a framework
+  test's kernel is a target of its own (`flutter_test_kernel`), compiled
+  on the workers whatever the test's tags, and a test that stays on the
+  bot downloads it. Execution
+  rather than a cache alone because of the instance's IAM: a client -- the
+  bots' service account included -- reads the action cache but only a
+  worker writes it (`remotebuildexecution.actions.update`), so a build with
+  `--remote_cache` and local execution finds nothing of its own, ever.
+  Measured from a workstation before the bots (11-03): `fml_unittests`'
+  676 actions in 93 s on the workers (critical path 60 s), then 38 s from
+  a fresh output base, every action a hit. The first runs on the bots (PR
+  #195825): `ci/host_debug` 4:11–4:42 for its build step,
+  `ci/host_release` 1:38–2:05, the Android builds 4:16–8:08,
+  `ci/linux_debug_arm64` 6:33–7:12, `ci/wasm_release` 9:16 -- with the
+  caveat that the try pool mixes 8-core and 32-core bots and every RBE run
+  landed on a 32-core one. Against the same 32-core bots building locally
+  (4:23–8:07, wasm 12:02) RBE is roughly a wash for these
+  builds: with the compiles hits or remote, the critical path is the two
+  wrapped GN builds (the Dart runtime and the GL stack, `ninja -j32` for
+  84–155 s each, local) and the install. On the 8-core bots the gain is
+  about half (`ci/android_release` 22:38 → 10:12, of which the Dart
+  runtime's wrap is 442 s); the shards, all on
+  8-core bots, are the like-for-like measurement (23–35% off the
+  kernel-compile-heavy ones). The workers are 2-vCPU Debian 11 machines,
+  clock in UTC. Three findings, all the worker's environment: the desktop
+  builds' impellerc linked the sysroot's libfontconfig (the fontconfig
+  flag reaching the exec configuration; the tool is built without it now),
+  emcc's Closure compiler was npm's `.bin` symlink, which a worker gets as
+  a copy (the toolchain names the script's own path now), and an archive zipped on a
+  worker carries UTC in its zone-less DOS timestamps, seven hours ahead of
+  the Pacific bots that unzip it -- pub took sky_engine's pubspec for newer
+  than every lockfile (such archives are zipped on the bot now). A bot's home directory, it
+  turned out,
+  survives its tasks, so the root `.bazelrc`'s disk cache under `~/.cache`
+  had already been warming repeat builds on the same bot (one presubmit's
+  `host_debug_unopt_impeller_tests` found 6,113 of its actions there, 3
+  minutes) -- an accident of the pool, not something to rely on; the
+  remote cache is shared by every bot and every build. The wrapped GN
+  builds, which only that disk cache can serve, never were hits in it
+  at first: zlib's input tree carried the checkout's `.git`, which every
+  sync rewrites, so their action keys changed from task to task
+  (gn_build.py printed its input trees' digests with its timing line,
+  which is how three drones of one presubmit showed the one directory
+  that differed; the diagnostic is out again, its cause found and its
+  cost 38 s a wrap). Since a bot's disk cache is its task's ("Bazel's
+  state", above) neither holds any more: a wrap runs in every build that
+  needs one, about a minute of ninja on an 8-core bot now that its compiles
+  are on the workers, and half a minute on a 32-core one (the presubmit of
+  11-21). Sent to a worker as they are
+  (`--modify_execution_info=GnBuild=-no-remote-exec --remote_timeout=3600`
+  on a `--config=rbe` build, plus a `git` stub on the action's PATH, the
+  image having none and Dart's `tools/make_version.py` running git whatever
+  its arguments say -- a dozen lines in gn_build.py, kept out of the tree
+  since every change to that file costs the pool its cached wraps), the
+  Dart runtime's wrap took 51 minutes on a 2-vCPU worker (11-04, from a
+  workstation) against 442 s on an 8-core bot:
+  not a route. What would take the wraps off a cold bot: reclient inside
+  the wrap (the GN build's compiles on the workers, as the recipe ran them
+  before), prebuilts of the engine's Dart runtime per roll, or the Dart
+  runtime and the GL stack built by Bazel. No reclient of the recipe's: the
+  Bazel builds carry `--no-rbe` (with `use_rbe: true` kept for the sync, the
+  wraps' reclient and cfgs), so the recipe starts
+  no reproxy; Bazel speaks to RBE itself. Two timeouts apply: the target's in
+  `.ci.yaml` (the orchestrator's; 240 for the switched targets) and each
+  build's own `timeout` key in the builder file, which the recipe gives the
+  drone (`shard_util`; 60 minutes when the key is absent) -- the Bazel
+  builds say 240. The first presubmit run (PR #195825, 8-core try bots,
+  cold): `ci/host_release` 5 minutes, the desktop and Android builds 24–27,
+  `ci/host_debug` 40, `ci/wasm_release` past 60 (36,000 of 39,000 actions
+  on a 32-core bot when the default timeout cut it; its sandboxes were on
+  the bot's disk then, and the build takes 12 minutes since they are not:
+  above). Disk: an output root of a test build is tens of gigabytes.
+- A Mac bot's compiles on the same workers. The
+  Mac engine builders on Bazel compiled on the bots themselves
+  (mac_host_engine 44–67 minutes against GN+reclient's 34; mac_ios_engine
+  31–36 against 23), where GN's reclient build had long sent a Mac's
+  compiles to the Linux workers with the Linux clang of the same revision
+  (`build/rbe/remote_wrapper.sh` rewrites the compiler's path,
+  `rewrapper-mac-*.cfg` lists the Linux clang as inputs, `--xcode-symlinks`
+  puts the SDK under the checkout). The Bazel build does the same two ways.
+  Bazel's own compiles: `--//engine/src/flutter/build/bazel:apple_remote_compiles`
+  (`build:rbe_mac` in the root `.bazelrc`) turns the macOS and iOS
+  toolchains' compiler into `toolchains/apple_clang_wrapper.sh`, which
+  execs the clang the action's environment names for the machine it runs
+  on -- the Mac's under Darwin, `buildtools/linux-x64/clang` (which a Mac
+  checkout syncs) under Linux -- adds the Linux clang's files to the
+  compiler's inputs, and marks the toolchain's links, archives, strip and
+  objcopy `no-remote-exec`; the Xcode SDK view (@macos_sdk) was an input
+  already, a tracked directory of symlinks that Bazel resolves into the
+  worker's input tree (35,270 files / 484 MB for MacOSX.sdk, 9,000 / 80 MB
+  per iOS SDK, uploaded once per bot). The config's strategies send the
+  two compile mnemonics (CppCompile, ObjcCompile) to the workers first,
+  with the local fallback, and keep every other action on the Mac (the
+  links, lipo, dsymutil, codesign, Swift, Dart, impellerc, python: Mac
+  binaries), upload no local result, and keep the SDK's Merkle tree across
+  actions (`--experimental_remote_merkle_tree_cache`). The wrapped GN
+  builds: `wrap_rbe` on a Mac runs the Mac's reclient (`@reclient` is the
+  host's `buildtools/<host>/reclient`) with `reclient-mac.cfg` and
+  `rewrapper-mac-<cpu>.cfg`, and lays under the GN root what that
+  configuration needs -- the Linux clang under
+  `flutter/buildtools/linux-x64/clang` and the SDK views under
+  `flutter/prebuilts/SDKs/`, where GN's own symlinks go, named to GN as
+  `mac_sdk_path` and the iOS SDK paths so that `-isysroot` is a path under
+  the exec root. bazel_ci.py adds `--config=rbe_mac` and the wrap flag on
+  a Mac bot as it adds `--config=rbe` on a Linux one (for the same
+  flags), and the Mac Bazel builders' files say `use_rbe: true` again
+  for the sync (reclient, the cfgs, the Linux clang; `--no-rbe` stays, the
+  recipe starts no proxy). The bot's emulated metadata server is the same
+  on a Mac ("in all environments for uniformity", the rbe recipe module).
+  Measured on a 16-core Apple-silicon Mac before the pool (11-05): the
+  `ci_mac_host_debug` install 7:38 with 5,540 compiles on the workers and
+  673 actions local, against ~16 minutes for the same install locally;
+  `ci_ios_debug` 8:25 against 14:52 (5,122 remote); the Dart runtime's
+  wrap 423 s of ninja with every compile executed remotely (333 local on
+  16 cores), 91 s once reclient's cache has them; the GL backends' 196 s
+  against 283. `ninja -j1280` under reclient died on the Mac with "pipe:
+  Too many open files": the soft descriptor limit is 256 there and ninja's
+  Darwin build waits on its pipes with pselect(2), bounded by 1024, so
+  gn_build.py caps a Mac at 800 jobs as the recipe does (crbug.com/936864)
+  and raises the limit. On the pool (presubmits at 524–531, 11-05/06, warm,
+  against master's GN+reclient postsubmits of the same day):
+  mac_host_engine 13–15 minutes (GN 30–48; 44 with local compiles),
+  mac_ios_engine 12–17 (GN 31–74), mac_android_aot_engine 13–14 (GN
+  22–31); the standalone Mac test builders:
+  mac_host_debug_arm64_tests 15–16 (GN 20–35), host_debug_unopt_arm64 24–25
+  (GN 38–40), the iOS simulator unopt builders 18–22, the licenses builder
+  7–8. The test targets whose copts name the Xcode's platform directories
+  (XCTest, Testing) compile on the workers too: the converter turns those
+  `-F`/`-I` flags into a dependency on `@macos_sdk`'s `platform_developer`
+  targets (`:macos_developer`, `:ios_developer`,
+  `:ios_simulator_developer`), views of the platform's frameworks and
+  `usr/lib` the compile gets as inputs; only the Swift modules whose
+  swiftflags still name the Xcode stay on the Mac (`no-remote-exec`, from
+  the converter): a worker has no Xcode.
+- The Linux test drones (`linux_unopt`, eight builds, each with its tests
+  on the bot): 25:54 at first against GN's 16–17, the difference the Android
+  embedding's Robolectric suite -- 87 JVMs, one per class, on an 8-core bot:
+  one at a time at first (each declared 12 GB to the scheduler against the
+  bot's 20 GB budget; 23 minutes for a suite Gradle's eight forks finish in
+  four), then six abreast (3 GB declared, measured 3.0 GB peak;
+  11–13.5 minutes), and with the C1 compiler alone and the serial
+  collector (a class-loading-bound JVM that lives seconds; 2.5×
+  faster at six abreast on eight cores in a measurement here, and on the
+  bots the step went from 1,398 s to 342–454 s: `linux_unopt` 17:31–17:58,
+  GN's 16–17). The other drones are at GN's times:
+  `ci/host_debug_unopt` builds in 3:15 (GN 2:20) and runs its host tests
+  in 4:43 (GN 5:30); the standalone `linux_license` builder's Bazel steps
+  take 84 s (a build of remote cache hits, the runner's tests, the license
+  run) under a twelve-minute checkout.
+- Presubmit: the switched builders run on every PR as they did under GN,
+  which is the point. A new `.ci.yaml` target cannot do that: cocoon admits
+  it only as `bringup: true`, which runs in postsubmit on the staging pool
+  until the usual promotion. **The pull request's presubmits of
+  11-05 and 11-06 were 338/338 green: the Linux and
+  Mac engine builders, the standalone Mac test builders and the Linux
+  licenses builder, the Linux test drones and every framework and tool
+  shard on Bazel through the unchanged recipes.**
+
+### Windows
+
+Every Windows build of CI builds with Bazel: fourteen builds in five
+builder files.
+
+| Builder file | Builds | What they build |
+| --- | --- | --- |
+| `windows_host_engine.json` | `ci\host_debug`, `ci\host_profile`, `ci\host_release` | the x64 engine's archives |
+| `windows_arm_host_engine.json` | `ci\host_debug_arm64`, `ci\host_profile_arm64`, `ci\host_release_arm64` | the same for arm64, on an x64 machine |
+| `windows_android_aot_engine.json` | `ci\android_profile`, `ci\android_release`, and each with `_arm64` and `_x64` | `gen_snapshot.exe` for Android applications, zipped |
+| `windows_host_engine_test.json` | `ci\host_debug_test` | the host's unit tests, which its step runs |
+| `standalone/windows_unopt.json` | `ci\host_debug_unopt` | everything, unoptimized, and its tests, which its steps run |
+
+Each file says `--no-rbe --bazel --bazel-rbe` where it said
+`--rbe`, and asks the sync for bazelisk (`download_bazelisk`), as the Linux
+and Mac builds' files do. The recipe does what it did under GN: `tools/gn
+<flags>`, with `--no-lto` after them in a presubmit; `ninja -C
+out/<directory> <the build's targets>`; the build's tests; the uploads.
+`tools/gn` finds the build among the table's `windows` builds, and the
+directory's one ninja edge runs the build's install -- on a Windows host a
+batch file that starts `build_defs/dist/install_files.py`, since Windows
+starts no shell script.
+
+**The builds that upload.** What a presubmit's Windows framework, tool and
+plugin tests take from the bucket for the x64 builds is Bazel's. No
+presubmit takes what the arm64 builds upload, and none runs it: no test
+builder of a presubmit is an arm64 Windows machine, so what a presubmit
+shows of those three is that they build. The Android builders' six each
+compile about a thousand files of the Dart VM for the host and link one
+program, `gen_snapshot.exe`, in Windows toolchains alone: on a Windows host
+GN's `current_os` is Windows whatever the target, and no Windows checkout
+has the NDK. For 32-bit arm `tools/gn` sets the host CPU to x86, and the
+program in `android-arm-<mode>/windows-x64.zip` is a 32-bit one, whatever
+the archive's name says. Under Bazel such a build is the wrapped Dart build
+in a mode of its own (`docs/wrapped_gn_builds.md`) and the archive's zip.
+Windows builders build Android applications with these programs in a
+presubmit.
+
+**The test builds.** `ci\host_debug_test` is the host's unit tests,
+optimized. `ninja` runs the install of `flutter:unittests`, and the build's
+`run_tests.py` step (`--type engine`) finds a Bazel build directory and
+runs the type's 24 suites as one `bazelisk test
+--config=windows_host_debug_test` (`bazel_ci.run_tests`). The 24 are the
+programs `run_cc_tests` runs on a Windows host
+(`runTestsEngineSuitesWindows` in the converter, which its tests hold to
+the script name by name and in order). The test command builds them: the
+build step before it builds what the install lays. One of the 24,
+`flutter_windows_unittests`, has a test that fails in some runs of GN's own
+builders, whatever the change; it ran in this step under GN and runs in it
+now.
+
+`ci\host_debug_unopt`, the test builder's own build, names no ninja target,
+so its `ninja` lays the install of everything
+(`build_defs/dist/everything.bzl`: the host's common files, the Windows
+shell's group, and `gen_snapshot.exe` under that name), and its
+`run_tests.py` step (`--type engine,font-subset`) runs 25 suites: the 24
+and the font subsetter's test. It was the last GN build of a Windows
+machine. Before its file gave it to Bazel a bot laid the install beside
+GN's directory of the same task (the converter gives every CI build that
+names no ninja target its install, whichever of the two its file gives it
+to): 1,179 files, every one of them a path that GN's directory had too,
+and 1,170 of them of GN's size; the longest of the paths has 187
+characters in the builder's own directory. And a bot had run the 25 suites
+under the build's configuration: all passed.
+
+Two more steps of the test builder run Bazel themselves. `Bazel: the
+Windows port's tests and builds` is `bazel_ci.py test --rbe
+--experimental_convenience_symlinks=ignore -c dbg` over 45 labels: 23 of
+the 24 suites, which the build's own step runs too, under the build's
+configuration; what the builds that upload ship, which those builds build
+themselves; and what this step alone runs -- the toolchain's own tests
+(`toolchains/tests:windows_response_file_test`,
+`windows_static_handle_test`, `windows_lto_test`, `windows_snapshot_test`
+and `windows_snapshot_library_test`), the two of the GPU test backends
+(`gl_wrap/tests`), and the small test of the Dart VM over its wrapped build
+(`dart_wrap/tests:dart_vm_smoke_test`). `Tests of the Bazel rules and
+scripts` is the step a Linux builder has (above): `bazel_ci.py test
+//build_defs:tests`. Both follow the build's own tests, and fail the builder
+when they fail.
+
+**What is a Windows host's own.** `bazel_ci.py` takes the host's word from
+one function, and `bazel_ci_test.py` runs its Windows branches on every
+host.
+
+- *The Visual Studio package.* In a checkout that has it -- depot_tools
+  records it in `win_toolchain/data.json`, which the build's
+  `@win_toolchain` reads -- the module adds three things to its commands
+  (`windows_settings`): the package's runtime directory before `PATH`, for
+  Bazel's own program, which loads the Visual C++ runtime's DLLs and does
+  not start on a bot that has them nowhere else; `BAZEL_SH`, the first
+  `bash.exe` on `PATH` outside the system directory, unless the variable is
+  set already; and `--action_env=PATH=` with `--host_action_env=PATH=`, the
+  runtime directory before what Bazel gives an action by itself under the
+  strict action environment. A checkout without the package, a developer's
+  with an installed Visual Studio, gets none of the three.
+- *No sandbox.* Bazel on Windows has none and ends a command that names
+  one, so a test command's strategy names the machine alone there. Bazel
+  hands its actions `TMP`, and nothing keeps them to it.
+- *A bot's state goes with its task.* A bot's command makes no convenience
+  links (`--experimental_convenience_symlinks=ignore`): on Windows
+  `bazel-bin` and its siblings are junctions, here into an output root that
+  goes with the task, in a checkout that the bot's next task gets. And it
+  ends with its server's shutdown (`end_server`): the machine removes the
+  task's directory, and Windows removes no file that a process has open, as
+  the server would for five more minutes.
+- *The workers.* `--bazel-rbe`, and `bazel_ci.py test --rbe`, add the root
+  `.bazelrc`'s `--config=rbe_win`: the C++ compiles run on Windows workers
+  of the RBE instance, the ones GN's reclient build there uses, and
+  everything else on the machine. The workers are not named in the
+  repository. Their platform's properties are in the reclient
+  configuration that gclient's `use_rbe` syncs into a checkout; `@rbe_windows`
+  reads them on the machine into a platform, and the config names that
+  platform by its label (`build_defs/repositories/rbe_windows.bzl`), so a
+  printed command has a label and no value. A checkout without that
+  configuration names no workers, and a build that asks for the config ends
+  saying so. The instance takes no result from a client: what a machine
+  builds itself, the next build builds again.
+- *A cache hit's outputs.* The config fetches them when it takes the hit
+  (`--remote_download_outputs=all`); Bazel's default leaves them with the
+  instance until an action on the machine asks. With the default a
+  presubmit's `ci\host_release_arm64` once asked for an object that the
+  instance had a record of and no longer had, and Bazel's answer, the whole
+  build again, stopped on the Windows machine at "Failed to delete stale
+  downloads ... (Permission denied)". Fetched at the hit, a missing object
+  makes the hit a miss, and the compile runs again. It costs little here:
+  only compiles run on the workers, and an archive or a link on the machine
+  takes a compile's object anyway. The Linux builders keep Bazel's default.
+- *Wrapped GN builds.* The wrapped build of the Dart VM sends its compiles
+  to the same workers (the wrap's flag, which `--rbe` adds on this host as
+  on the others): reclient's proxy runs inside the action, on a named pipe
+  of its own, started by its real path and not through Bazel's execution
+  root, where a repository is a junction. What the script does for the
+  proxy on this host is a file of its own,
+  `build_defs/gn/gn_build_windows.py` (`docs/wrapped_gn_builds.md`).
+- *Long paths.* Windows opens no path of more than 259 characters for a
+  program that has not been told of longer ones. The suites' launcher
+  starts a test program whose path is longer than 257 from a short link
+  (`docs/engine_tests.md`).
+- *Line ends.* A bot's git checks text out with CRLF line ends.
+  `.gitattributes` pins LF for the Bazel build's files and for the
+  engine's shell scripts: Bazel's lock file records a digest of the
+  Starlark files, which is another for a CRLF file, and a test whose
+  launcher is written from Starlark text, or runs a checked-in script,
+  fails at its first line.
+
+**How the port was written.** Without a Windows machine but CI's. While
+Windows builds were GN's, the test builder ran a probe before its tests: a
+step that always passed, and whose report the port was written from -- the
+machine, GN's build beside Bazel's, and each target and each of the
+builder's Bazel commands on trial before it entered a step that can fail.
+A second script tried a build beside GN's before its builder file gave it
+to Bazel: the builder's own sequence, then every archive it uploads held
+against GN's of the same commit, entry by entry. Both left the tree after
+the last such trial, of the test builder's own install; the repository's
+history has them (`build/bazel/windows_probe.py`,
+`build/bazel/windows_trial.py`).
+
+## What a recipe change would do differently
+
+Everything above works around one fact: the recipe only knows `tools/gn`,
+`ninja` and a list of script steps. With a change to flutter/recipes
+(`engine_v2/builder.py`, `build_util`, `shard_util`) the same build would be
+simpler, faster and better reported:
+
+1. **A `bazel` tool beside `ninja`.** A build's `ninja` block gains a
+   `"tool": "bazel"` (the recipe already dispatches on `ninja.tool`), and the
+   recipe runs `bazelisk run --config=<name> <install> -- out/<dir>` itself:
+   no `tools/gn --bazel`, no synthetic `build.ninja`, no table of flags to
+   match -- the builder file names the configuration directly
+   (`"bazel": {"config": "ci_host_debug_unopt", "install": "..."}`). The
+   flags-to-configuration mapping stays in the converter for `et`.
+2. **`bazel test` as the test step, with its results.** `run_tests.py` is
+   bypassed: the recipe runs `bazelisk test --config=<name> <suite>` and
+   uploads the Build Event Protocol (`--build_event_binary_file`) or the
+   test.xml files to ResultDB (`rdb stream` around the step, or the BEP
+   uploader), so that every test case is a result in LUCI rather than a line
+   in a step log, with history, flake detection and the tree-closing rules
+   that come with it. Failed tests' logs stop being copied by hand.
+3. **bazelisk and Bazel from the recipe's dependencies, and a named cache
+   for the output root.** `flutter_deps` provides tools by CIPD package
+   (`open_jdk`, `goldctl`, ...); `bazelisk` joins them, and Bazel's own
+   release is fetched once into a named cache rather than per task, with
+   `BAZELISK_HOME` and `--output_user_root` set by the recipe to named
+   caches the infra sizes and evicts -- the one place on a bot that
+   outlives a build, which the recipe's clobber of the `builder` cache
+   today denies to anything under the checkout. With it a bot's second
+   build of a configuration is incremental; today every build is cold.
+   The caches belong in named caches too. The repository cache
+   (`--repository_cache`, the downloaded external repositories) is in a
+   bot's home directory today, which on nine Linux bots in ten is less than
+   a day old: a linux_unopt Java drone on a VM that has not run one
+   downloads the Android embedding's test
+   dependencies -- 99 Maven files, 2.2 GB, the Robolectric
+   android-all jars most of it -- about 40 s of the step on a bot (and the
+   reason the Maven files come through Google's mirror of Maven Central: repo1.maven.org
+   rate-limits the bots' shared addresses). The disk cache and the repo
+   contents cache, which nothing bounds in a home directory, are the
+   task's and off ("Bazel's state", above): in a named cache a Mac would
+   keep the objects its links read and its wraps from build to build, and
+   every bot its unpacked repositories.
+4. **The rest of remote execution.** The execution itself is in, above: the
+   RBE instance needed nothing outside this repository, since every bot
+   already holds the credentials for reclient. What a recipe change adds:
+   `--bes_backend` for invocation pages beside the step log; the wrapped GN
+   builds taken out of the bot's critical path (a named cache for the
+   output root, or the Dart runtime as a prebuilt the recipe fetches); and
+   the Mac builders' remaining local actions (links, lipo, dsymutil,
+   codesign, the Swift modules) on a
+   Mac pool of the instance -- their compiles already run on the Linux
+   workers. The Robolectric tests stay on the bot by measurement: the
+   instance's 2-vCPU workers run a class 7–10× slower than a bot's eight
+   cores and each would materialize the 2.3 GB of android-all jars and
+   JDK; six abreast on the bot with C1 and the serial collector is
+   the better shape.
+5. **Archives from `bazel-bin`, no install.** The install exists to lay out
+   GN's directory for the recipe's `archives` paths and generators. A recipe
+   that asks Bazel for the artifacts (`bazel build //engine/src/flutter/
+   build/archives:artifacts` and `bazel cquery --output=files` for the paths,
+   or an install into a directory named by the recipe) drops the GN layout
+   from the build and the `--target-dir` from the configuration. The global
+   generators (`verify_exported.dart`, the frameworks' packaging) would take
+   their inputs as files rather than as `out/ci/*`.
+6. **Sharding by Bazel rather than by drone.** Today a builder file splits
+   work into builds that each get a drone and a checkout. With the recipe
+   driving Bazel, one drone can run `bazel test` over several
+   configurations, or the tests of a build can be split with
+   `--test_sharding_strategy` and Bazel's own `shard_count`, and the
+   tester-drone shape (CAS of `out/<name>`, `tester_engine.py`) is not needed:
+   the test runs where the build ran, from the cache.
+7. **One configuration per builder, not per build directory.** Several
+   builds of today's files differ only in `--target-dir` (CI's and the
+   developer's `host_debug`): under a recipe that names configurations, the
+   directory name stops mattering and `configs.bazelrc` shrinks to the
+   configurations proper.
+8. **The Mac and Windows hosts.** A Mac bot runs the same sequence since its
+   builder files took `--bazel`; with the recipe driving Bazel, the Xcode
+   selection (`osx_sdk`) and the code-signing step work on files Bazel
+   names. Windows has no Bazel build yet; the recipe change is not the gate
+   there.
+
+In short: v1 proves the Bazel build on the bots with the recipe as it is, by
+teaching three scripts of this repository to speak for it; the recipe change
+makes Bazel a first-class tool of the builder, with its results, its cache
+and its artifacts in LUCI's terms, and retires `tools/gn --bazel`, the
+synthetic `build.ninja` and the `run_tests.py` dispatch.

@@ -1,0 +1,35 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# shaders.bzl: the engine's impeller_shaders() GN template as a Bazel macro.
+# tool.bzl: the impellerc those rules run.
+
+load("//build_defs/testing:checkout_script_test.bzl", "checkout_script_test")
+load(":tool.bzl", "impellerc_tool")
+
+package(default_visibility = ["//visibility:public"])
+
+exports_files([
+    "shaders.bzl",
+    "tool.bzl",
+])
+
+# What shaders.bzl counts on in impeller/tools/xxd.py: the source it writes
+# for a blob names the header beside it by the file's name, on a Windows
+# host too -- by the build directory's absolute path, as the script had it
+# there, the source compiles on that machine alone.
+checkout_script_test(
+    name = "xxd_test",
+    srcs = ["xxd_test.py"],
+    data = ["//engine/src/flutter/impeller/tools:xxd.py"],
+    script = "xxd_test.py",
+)
+
+# impellerc as a tool: the engine's, built without the desktop builds'
+# fontconfig (tool.bzl says why), for the shader rules here and for
+# //build_defs/engine:impellerc, the alias a test's shader assets use.
+impellerc_tool(
+    name = "impellerc",
+    binary = "//engine/src/flutter/impeller/compiler:impellerc",
+)

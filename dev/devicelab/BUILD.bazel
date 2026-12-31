@@ -1,0 +1,124 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# package:flutter_devicelab's sources (dev/bots' tests reach them) and its
+# own tests under Bazel: each test compiled by the frontend server for the
+# VM and run by package:test's precompiled runner from this directory, as
+# `dart test` runs them (dev/bots' runDartTest;
+# build_defs/dart/dart_test.bzl).
+#
+#   bazel test //dev/devicelab:tests
+#
+# And the package's tasks that need no device, each as a test (the last
+# two rules below).
+
+load("@host_platform//:host.bzl", "HOST_DART_SDK")
+load("//build_defs/dart:dart_test.bzl", "dart_package_tests")
+load("//build_defs/dart:devicelab_task.bzl", "devicelab_task")
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "sources",
+    srcs = glob([
+        "bin/**",
+        "lib/**",
+    ]) + ["pubspec.yaml"],
+)
+
+dart_package_tests(
+    name = "tests",
+    srcs = glob(
+        ["test/**/*.dart"],
+        allow_empty = True,
+        exclude = ["test/**/*_test.dart"],
+    ),
+    # The Dart SDK, which run_test, runner_test and build_test_task_test run
+    # on the package's scripts as ../../bin/cache/dart-sdk/bin/dart.
+    cache = {HOST_DART_SDK + "//:dart": "dart-sdk"},
+    # bazel_tasks_test holds the tasks the runner hands to Bazel
+    # (lib/framework/bazel_tasks.dart) to the ones this file declares as
+    # tests, below: it reads the file.
+    data = ["BUILD.bazel"],
+    # runner_test starts thirty of those VMs at once and gives each a minute
+    # to report (a regression test of a shutdown race): the machine's CPUs,
+    # not a remote worker's two.
+    host = ["test/runner_test.dart"],
+    package = "flutter_devicelab",
+    # adb_test needs an Android SDK's platform-tools/adb at ANDROID_HOME
+    # (devices.dart checks it can run), which CI's machines have; run_test and
+    # build_test_task_test run devicelab tasks that run `bin/flutter` itself
+    # and read the machine's reboot bookkeeping -- the integration kind.
+    tests = glob(
+        ["test/**/*_test.dart"],
+        exclude = [
+            "test/adb_test.dart",
+            "test/run_test.dart",
+            "test/tasks/build_test_task_test.dart",
+        ],
+    ),
+)
+
+# The tasks that need no device, each as a test: the recipe's commands in
+# this directory inside the flutter tool's SDK facsimile
+# (build_defs/dart/devicelab_task.bzl). They build with Gradle, with the
+# machine's Android SDK and JDK and the network, and run when they are
+# named:
+#
+#   bazel test --config=prebuilt_engine //dev/devicelab:gradle_plugin_light_apk_test \
+#       --test_env=JAVA_HOME --test_env=ANDROID_HOME
+#
+# The JDK is the one the task's builder brings (.ci.yaml: `open_jdk`): for
+# the tasks named for a version, that one --
+# android_java17_build_android_host_app_with_module_aar builds with a
+# Gradle that newer JDKs do not run.
+[
+    devicelab_task(
+        name = task,
+        facsimile = "//packages/flutter_tools:devicelab_android_facsimile",
+    )
+    for task in [
+        "android_java11_dependency_smoke_tests",
+        "android_java17_build_android_host_app_with_module_aar",
+        "android_java17_dependency_smoke_tests",
+        "android_release_builds_exclude_dev_dependencies_test",
+        "build_aar_module_test",
+        "build_android_host_app_with_module_aar",
+        "engine_dependency_proxy_test",
+        "gradle_desugar_classes_test",
+        "gradle_java8_compile_test",
+        "gradle_plugin_bundle_test",
+        "gradle_plugin_fat_apk_test",
+        "gradle_plugin_light_apk_test",
+        "module_custom_host_app_name_test",
+        "module_host_with_custom_build_test",
+        "plugin_dependencies_test",
+        "plugin_test_android_standard",
+        "plugin_test_android_variants",
+    ]
+]
+
+# The tasks that build and run a Linux desktop app, each as a test: the
+# same commands, in the facsimile with the build's desktop tools and a
+# display of the run's own. They need neither of the two variables:
+#
+#   bazel test --config=prebuilt_engine //dev/devicelab:run_debug_test_linux
+#
+# linux_semantics_test starts the machine's dbus-daemon, and
+# windowing_test_linux the machine's openbox (the facsimile's
+# host_program targets): on a machine without openbox that task runs on,
+# and its cases that need a window manager fail.
+[
+    devicelab_task(
+        name = task,
+        facsimile = "//packages/flutter_tools:devicelab_linux_facsimile",
+    )
+    for task in [
+        "linux_semantics_test",
+        "plugin_test_linux",
+        "run_debug_test_linux",
+        "run_release_test_linux",
+        "windowing_test_linux",
+    ]
+]

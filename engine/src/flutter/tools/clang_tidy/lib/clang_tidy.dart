@@ -171,6 +171,19 @@ class ClangTidy {
     );
 
     if (changedFileBuildCommands.isEmpty) {
+      if (options.lintTarget is LintAll || !_namesRepositoryFile(buildCommandsData)) {
+        // Not one compile command for any file a lint takes: the database
+        // does not describe this checkout (a database from another
+        // checkout, or one whose files are spelled otherwise), and a pass
+        // would say nothing. That holds whatever the lint was asked to
+        // cover; with a database that does describe the checkout, a lint of
+        // some files may well find none of them in it, and passes.
+        _errSink.writeln(
+          'No compile command in ${options.buildCommandsPath.path} names a file of '
+          '${options.repoPath.path}; nothing would be linted.',
+        );
+        return 1;
+      }
       _outSink.writeln(
         'No changed files that have build commands associated with them were '
         'found.',
@@ -201,6 +214,22 @@ class ClangTidy {
     }
 
     return computeResult + runResult > 0 ? 1 : 0;
+  }
+
+  /// Whether [buildCommandsData] has a compile command for a file of the
+  /// repository that a lint takes: one within [Options.repoPath], by the
+  /// path as a command's file is matched against the files to lint, and
+  /// not under a `third_party` directory, whose files no lint takes.
+  bool _namesRepositoryFile(List<Object?> buildCommandsData) {
+    final String repository = path.canonicalize(options.repoPath.path);
+    for (final data in buildCommandsData) {
+      final String filePath = Command.fromMap((data as Map<String, Object?>?)!).filePath;
+      if (!path.split(filePath).contains('third_party') &&
+          path.isWithin(repository, path.canonicalize(filePath))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// The files with local modifications or all/a subset of all files.
@@ -320,11 +349,15 @@ class ClangTidy {
       ]);
     }
     return () async {
+      // The files by canonical path, once: with --lint-all the list is the
+      // whole engine tree (hundreds of thousands of files, third_party's
+      // among them), and a search of it per command -- thousands of
+      // commands -- took longer than the lint itself.
+      final filePaths = <String>{for (final io.File file in files) path.canonicalize(file.path)};
       final result = <Command>[];
       for (final command in totalCommands) {
         final LintAction lintAction = await command.lintAction;
-        // Short-circuit the expensive containsAny call for the many third_party files.
-        if (lintAction != LintAction.skipThirdParty && command.containsAny(files)) {
+        if (lintAction != LintAction.skipThirdParty && command.isAnyOf(filePaths)) {
           result.add(command);
         }
       }

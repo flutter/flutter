@@ -1,0 +1,81 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The desktop embeddings' rules: build_tools.bzl (the programs `flutter
+# build linux` runs -- cmake, ninja, pkg-config, the compilers -- from the
+# build, for the PATH of a test that runs the tool) and host_program.bzl (a
+# program of the machine that such a test starts by name, on the machine's
+# own libraries).
+
+load(":build_tools.bzl", "linux_build_tools", "linux_build_tools_test")
+load(":host_program.bzl", "host_program")
+load(":host_program_test.bzl", "host_program_test", "host_program_test_libraries")
+
+package(default_visibility = ["//visibility:public"])
+
+# Every program of the directory started once (`--version`): a name whose
+# program does not run fails here, not in the first build that needs it.
+#
+#   bazel test //build_defs/desktop:build_tools_test
+#
+# Run when it is named (`manual`): it reads CMake's release and the runtime
+# sysroot, which the suite of the rules' unit tests (//build_defs:tests)
+# would make the engine's builders fetch for it.
+linux_build_tools(
+    name = "build_tools",
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
+)
+
+linux_build_tools_test(
+    name = "build_tools_test",
+    size = "small",
+    programs = [
+        "ar",
+        "clang",
+        "clang++",
+        "cmake",
+        "ld",
+        "ninja",
+        "nm",
+        "objcopy",
+        "objdump",
+        "pkg-config",
+        "ranlib",
+        "readelf",
+        "strip",
+    ],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:linux"],
+    tools = ":build_tools",
+)
+
+# host_program's script on a made-up PATH (host_program_test.bzl), with
+# libraries that are two variables' names and a program no machine has.
+host_program_test_libraries(
+    name = "host_program_test_libraries",
+    directory = "BUILD.bazel",
+    variables = [
+        "GIO_MODULE_DIR",
+        "LIBGL_DRIVERS_PATH",
+    ],
+)
+
+host_program(
+    name = "host_program_under_test",
+    libraries = ":host_program_test_libraries",
+    program = "host-program-test-program",
+)
+
+host_program_test(
+    name = "host_program_test",
+    size = "small",
+    program = ":host_program_under_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    variables = [
+        "GIO_MODULE_DIR",
+        "LD_LIBRARY_PATH",
+        "LIBGL_DRIVERS_PATH",
+    ],
+)

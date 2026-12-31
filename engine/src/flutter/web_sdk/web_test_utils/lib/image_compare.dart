@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -153,6 +154,23 @@ PixelComparisonResult comparePixels(
   );
 }
 
+/// What [compareImage] writes beside a screenshot it records instead of
+/// comparing: the screenshot's file [name] and what [SkiaGoldClient.addImg]
+/// takes with it when it is sent to Skia Gold.
+Map<String, Object> screenshotRecord(
+  String name, {
+  required int screenshotSize,
+  required double differentPixelsRate,
+  required int pixelColorDelta,
+}) {
+  return <String, Object>{
+    'name': name,
+    'screenshotSize': screenshotSize,
+    'differentPixelsRate': differentPixelsRate,
+    'pixelColorDelta': pixelColorDelta,
+  };
+}
+
 sealed class _GoldenLookupResult {}
 
 class _GoldenFound extends _GoldenLookupResult {
@@ -177,6 +195,12 @@ class _GoldenError extends _GoldenLookupResult {
 /// Returns the results of the tests as `String`. When a test passes, the result
 /// is simply `OK`, however when it fails it contains a detailed explanation
 /// on which files are compared, their absolute locations and diagnostic info.
+///
+/// With a [recordDirectory] the screenshot is neither compared nor sent to
+/// Skia Gold. It is written there with the parameters of its comparison, as
+/// `<filename>` and `<filename>.json` (see [screenshotRecord]), for a later
+/// step to send, and the result is `OK`, as it is on LUCI, where the
+/// screenshot is sent at once.
 Future<String> compareImage(
   Image screenshot,
   bool doUpdateScreenshotGoldens,
@@ -191,6 +215,7 @@ Future<String> compareImage(
   bool isOffline = false,
   bool refreshGoldens = false,
   Directory? cacheDirectory,
+  Directory? recordDirectory,
 }) async {
   if (skiaClient == null) {
     return 'OK';
@@ -217,6 +242,23 @@ Future<String> compareImage(
 
   final double effectiveMaxDiffRate = maxDiffRate ?? defaultMaxDiffRate;
   final int effectivePixelColorDelta = pixelColorDeltaPerChannel ?? defaultPixelColorDelta;
+
+  if (recordDirectory != null) {
+    await recordDirectory.create(recursive: true);
+    await screenshotFile.copy(p.join(recordDirectory.path, sanitizedFilename));
+    final Map<String, Object> record = screenshotRecord(
+      sanitizedFilename,
+      screenshotSize: screenshot.width * screenshot.height,
+      differentPixelsRate: effectiveMaxDiffRate,
+      pixelColorDelta: effectivePixelColorDelta * 3,
+    );
+    final recordFile = File(p.join(recordDirectory.path, '$sanitizedFilename.json'));
+    await recordFile.writeAsString(
+      '${const JsonEncoder.withIndent('  ').convert(record)}\n',
+      flush: true,
+    );
+    return 'OK';
+  }
 
   if (SkiaGoldClient.isLuciEnv()) {
     final int screenshotSize = screenshot.width * screenshot.height;

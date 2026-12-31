@@ -1053,6 +1053,10 @@ targets:
       tags: >
         ["devicelab", "hostonly", "linux"]
       task_name: gradle_plugin_light_apk_test
+      # The task's Bazel test is on trial on this builder (kBazelTasksOnTrial,
+      # dev/devicelab/lib/framework/bazel_tasks.dart): the step holds the test
+      # and, where the test fails, the task in the checkout after it.
+      test_timeout_secs: "2700"
     runIf:
       - dev/**
       - packages/flutter_tools/**

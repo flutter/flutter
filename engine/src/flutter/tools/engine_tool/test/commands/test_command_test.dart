@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'package:args/args.dart';
+import 'package:engine_build_configs/engine_build_configs.dart';
 import 'package:engine_tool/src/commands/command_runner.dart';
 import 'package:engine_tool/src/commands/test_command.dart';
 import 'package:test/test.dart';
@@ -352,5 +353,174 @@ void main() {
     expect(testEnvironment.testLogs.map((r) => r.message), [
       allOf(contains('Invalid target pattern "fml:fml_unittests"'), isNot(contains('#0'))),
     ]);
+  });
+
+  group('--backend bazel', () {
+    Map<String, BuilderConfig> linuxConfigs({bool withTests = false}) {
+      final builder = TestBuilderConfig();
+      builder.addBuild(
+        name: 'linux/host_debug',
+        dimension: TestDroneDimension.linux,
+        enableLto: false,
+        targetDir: 'host_debug',
+      );
+      final Map<String, Object?> json = builder.buildJson();
+      if (withTests) {
+        // A run_tests.py step, as the CI builds have (a `script` of its own:
+        // the shared helper's `testTask` writes a `scripts` list the model
+        // does not read).
+        final build = (json['builds']! as List<Object?>).single! as Map<String, Object?>;
+        build['tests'] = <Object?>[
+          <String, Object?>{
+            'name': 'Host Tests',
+            'language': 'python3',
+            'script': 'flutter/testing/run_tests.py',
+            'parameters': <String>['--variant', 'host_debug', '--type', 'engine'],
+            'contexts': <String>[],
+          },
+        ];
+      }
+      return {
+        'local_engine': BuilderConfig.fromJson(map: json, path: 'ci/builders/local_engine.json'),
+      };
+    }
+
+    test("runs the patterns' Bazel counterparts with bazel test", () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(environment: testEnv.environment, configs: linuxConfigs());
+      final int result = await runner.run([
+        'test',
+        '--config',
+        'host_debug',
+        '--backend',
+        'bazel',
+        '//flutter/fml:fml_unittests',
+        '//flutter/display_list/...',
+      ]);
+
+      printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
+      expect(result, equals(0));
+      expect(testEnv.processHistory.single.command, <String>[
+        'bazelisk',
+        'test',
+        '--config=host_debug',
+        '//engine/src/flutter/fml:fml_unittests',
+        '//engine/src/flutter/display_list/...',
+      ]);
+    });
+
+    test('hands each argument after -- to every test as a --test_arg', () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(environment: testEnv.environment, configs: linuxConfigs());
+      final int result = await runner.run([
+        'test',
+        '--config',
+        'host_debug',
+        '--backend',
+        'bazel',
+        '//flutter/fml:fml_unittests',
+        '--',
+        '--gtest_filter=MessageLoop.*',
+        '--',
+        '//not/a:pattern',
+      ]);
+
+      printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
+      expect(result, equals(0));
+      expect(testEnv.processHistory.single.command, <String>[
+        'bazelisk',
+        'test',
+        '--config=host_debug',
+        '--test_arg=--gtest_filter=MessageLoop.*',
+        '--test_arg=--',
+        '--test_arg=//not/a:pattern',
+        '//engine/src/flutter/fml:fml_unittests',
+      ]);
+    });
+
+    test("the build's own suite takes the arguments after -- too", () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(
+        environment: testEnv.environment,
+        configs: linuxConfigs(withTests: true),
+      );
+      final int result = await runner.run([
+        'test',
+        '--config',
+        'host_debug',
+        '--backend',
+        'bazel',
+        '--',
+        '--gtest_repeat=2',
+      ]);
+
+      printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
+      expect(result, equals(0));
+      expect(testEnv.processHistory.single.command, <String>[
+        'bazelisk',
+        'test',
+        '--config=host_debug',
+        '--test_arg=--gtest_repeat=2',
+        '//engine/src/flutter/ci/builders:host_debug_tests',
+      ]);
+    });
+
+    test("with no patterns runs the build's own suite, if it has test steps", () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(
+        environment: testEnv.environment,
+        configs: linuxConfigs(withTests: true),
+      );
+      final int result = await runner.run(['test', '--config', 'host_debug', '--backend', 'bazel']);
+
+      printOnFailure(testEnv.testLogs.map((r) => r.message).join('\n'));
+      expect(result, equals(0));
+      expect(testEnv.processHistory.single.command, <String>[
+        'bazelisk',
+        'test',
+        '--config=host_debug',
+        '//engine/src/flutter/ci/builders:host_debug_tests',
+      ]);
+
+      final without = TestEnvironment.withTestEngine();
+      addTearDown(without.cleanup);
+      final int none = await ToolCommandRunner(
+        environment: without.environment,
+        configs: linuxConfigs(),
+      ).run(['test', '--config', 'host_debug', '--backend', 'bazel']);
+      expect(none, equals(1));
+      expect(without.processHistory, isEmpty);
+    });
+
+    test('refuses a malformed target pattern with the hint, before Bazel is run', () async {
+      final testEnv = TestEnvironment.withTestEngine();
+      addTearDown(testEnv.cleanup);
+
+      final runner = ToolCommandRunner(environment: testEnv.environment, configs: linuxConfigs());
+      final int result = await runner.run([
+        'test',
+        '--config',
+        'host_debug',
+        '--backend',
+        'bazel',
+        'fml:fml_unittests',
+        '--',
+        '--gtest_filter=*',
+      ]);
+
+      expect(result, equals(1));
+      expect(testEnv.processHistory, isEmpty, reason: 'bazel should not run for invalid input');
+      expect(testEnv.testLogs.map((r) => r.message), [
+        allOf(contains('Invalid target pattern "fml:fml_unittests"'), isNot(contains('#0'))),
+      ]);
+    });
   });
 }

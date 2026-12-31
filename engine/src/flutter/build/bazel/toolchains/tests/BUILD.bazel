@@ -1,0 +1,354 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Smoke tests for the hermetic toolchains: the first targets the Bazel build
+# compiles, and a quick check that a toolchain change still matches GN.
+
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("//build_defs/cc:copts.bzl", "FLUTTER_CFLAGS_OBJCC", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES", "MACOS_CFLAGS_OBJCC")
+load("//build_defs/cc:objc_library.bzl", "flutter_objc_library")
+load("//build_defs/cc:objc_library_test.bzl", "objc_library_test_suite")
+load("//build_defs/cc:swift_library.bzl", "flutter_swift_library")
+load("//build_defs/dart:flutter_snapshot.bzl", "aot_assembly_object")
+load(":compile_flags_test.bzl", "compile_flags_test_suite")
+load(":windows_cpu_test.bzl", "windows_cpu_test_suite")
+load(":windows_lto_test.bzl", "windows_lto_test_suite")
+load(":windows_snapshot_test.bzl", "windows_snapshot_test_suite")
+
+cc_test(
+    name = "cc_toolchain_smoke_test",
+    size = "small",
+    srcs = [
+        "cc_toolchain_smoke_test.cc",
+        "smoke_c_source.c",
+    ],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    # The Linux toolchains' test: it fingerprints the Debian sysroot's glibc,
+    # which the Android (bionic) and wasm platforms have no counterpart of,
+    # and it runs on the host. Under those platforms it is incompatible
+    # rather than a compile error -- which is also what keeps it out of the
+    # Android build's compile_commands.json, and so out of its clang-tidy.
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["@googletest//:gtest_main"],
+)
+
+# What the toolchains' configuration says of every compile, read in the
+# command lines of the smoke tests' own compiles, which nothing builds for
+# it (compile_flags_test.bzl): the dependency file without system headers,
+# and which include directories are system directories -- libc++'s two
+# trees, and on Linux the sysroot's directories that pkg-config names for
+# the library below.
+compile_flags_test_suite(name = "compile_flags_test")
+
+# A compile with GN's pkg_config("gtk") among its configs, as the Linux
+# embedding's are: the subject of the suite's test of those directories.
+cc_library(
+    name = "pkg_config_include_subject",
+    srcs = ["smoke_c_source.c"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = ["//engine/src/flutter/shell/platform/linux/config:gtk"],
+)
+
+# The Windows toolchain's test (windows_toolchain.bzl): the compiler against
+# the Visual Studio package -- Microsoft's C++ library and static C runtime,
+# the SDK at Windows 10 with GN's defines -- and a link with GN's system
+# libraries. A cc_test: Windows starts the program itself, where the engine's
+# suites go through a launcher.
+cc_test(
+    name = "windows_cc_toolchain_smoke_test",
+    size = "small",
+    srcs = [
+        "smoke_c_source.c",
+        "windows_cc_toolchain_smoke_test.cc",
+    ],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["@googletest//:gtest_main"],
+)
+
+# The Windows toolchain's link-time optimization (windows_toolchain.bzl's
+# `win_thin_lto`, GN's config of the name), read in the command lines of a
+# small program's compiles and link under the build's two LTO settings, and
+# of a library that turns the feature off as GN's Vulkan loader does. The
+# two are read, not built: their arguments are on the command lines, where
+# an analysis test finds them, and not in the response files every other
+# Windows target's are in (windows_toolchain.bzl says why those). The
+# loader's own library is read too: the build file tools/gn_to_bazel writes
+# for it has the feature off, as GN's BUILDCONFIG.gn has the config.
+cc_binary(
+    name = "windows_lto_program",
+    srcs = [
+        "smoke_c_source.c",
+        "windows_lto_program.cc",
+    ],
+    features = [
+        "-compiler_param_file",
+        "-linker_param_file",
+    ],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_library(
+    name = "windows_without_thin_lto",
+    srcs = ["smoke_c_source.c"],
+    features = [
+        "-compiler_param_file",
+        "-win_thin_lto",
+    ],
+    tags = ["manual"],
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+windows_lto_test_suite(
+    name = "windows_lto_test",
+    loader = "@vulkan-loader//:libvulkan",
+    opted_out = ":windows_without_thin_lto",
+    program = ":windows_lto_program",
+)
+
+# The Windows toolchains' two CPUs (windows_toolchain.bzl's `_GN_CPUS`: GN's
+# //build/toolchain/win:clang_x64 and :clang_arm64), read in the command
+# lines of the program above and of the same program with an assembly,
+# which an arm64 build alone can have (windows_cpu_test.bzl). Read, not
+# built, and through the cross toolchains: a Linux host's tests.
+cc_binary(
+    name = "windows_arm64_program",
+    srcs = [
+        "smoke_c_source.c",
+        "windows_arm64_assembly.S",
+        "windows_lto_program.cc",
+    ],
+    features = [
+        "-compiler_param_file",
+        "-linker_param_file",
+    ],
+    tags = ["manual"],
+    target_compatible_with = [
+        "@platforms//cpu:aarch64",
+        "@platforms//os:windows",
+    ],
+)
+
+windows_cpu_test_suite(
+    name = "windows_cpu_test",
+    arm64_program = ":windows_arm64_program",
+    program = ":windows_lto_program",
+)
+
+# A Windows snapshot library (build_defs/dart/flutter_snapshot.bzl). The VM
+# service's is an assembly that gen_snapshot writes, compiled by clang-cl
+# alone and linked alone, /NOENTRY and without the toolchain's `delay_loads`
+# feature. Here the same is made of a small assembly that exports one name:
+# the object's and the link's command lines are read, beside the VM
+# service's own and an ordinary link's (windows_snapshot_test.bzl), and the
+# DLL is built, opened as the engine opens the VM service's and read through
+# the name (windows_snapshot_library_test.cc).
+aot_assembly_object(
+    name = "windows_snapshot_object",
+    assembly = "windows_snapshot_data.S",
+    object = "windows_snapshot_data.obj",
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_binary(
+    name = "windows_snapshot_library.dll",
+    srcs = [":windows_snapshot_data.obj"],
+    features = ["-delay_loads"],
+    linkopts = [
+        "/NOENTRY",
+        "/PDBALTPATH:windows_snapshot_library.dll.pdb",
+    ],
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:windows"],
+)
+
+cc_test(
+    name = "windows_snapshot_library_test",
+    size = "small",
+    srcs = ["windows_snapshot_library_test.cc"],
+    args = ["$(rootpath :windows_snapshot_library.dll)"],
+    copts = FLUTTER_COPTS,
+    data = [":windows_snapshot_library.dll"],
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["//engine/src/flutter/fml"],
+)
+
+windows_snapshot_test_suite(
+    name = "windows_snapshot_test",
+    library = ":windows_snapshot_library.dll",
+    object = ":windows_snapshot_object",
+    program = ":windows_lto_program",
+    vmservice_library = "//engine/src/flutter/shell/vmservice:libvmservice_snapshot.dll",
+    vmservice_object = "//engine/src/flutter/shell/vmservice:vmservice_snapshot_object",
+)
+
+# A compile whose arguments only a response file read by GNU's rules
+# carries whole (windows_toolchain.bzl, which says how the Windows
+# toolchains read it so): defines with a space, a double quote, a backslash
+# and a single quote in them, each behind a backslash for Bazel's own
+# reading of the attribute.
+cc_test(
+    name = "windows_response_file_test",
+    size = "small",
+    srcs = ["windows_response_file_test.cc"],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES + [
+        "FLUTTER_RESPONSE_FILE_WORDS=\\\"two\\ words\\\"",
+        "FLUTTER_RESPONSE_FILE_LIST={\\ 1,\\ 2,\\ 3\\ }",
+        "FLUTTER_RESPONSE_FILE_BACKSLASH=\\'\\\\\\\\\\'",
+        "FLUTTER_RESPONSE_FILE_QUOTE=\\'\\\\\\'\\'",
+    ],
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["@googletest//:gtest_main"],
+)
+
+# A program whose own static object owns a directory handle to its end
+# (windows_static_handle_test.cc says why its exit code is a test). Bazel
+# links a library after the files that use it, so fml's static objects are
+# constructed after this program's and destroyed before them -- and one of
+# fml's is the table every handle's release looks into. fml constructs that
+# table ahead of every ordinary static object (fml/unique_fd.cc), whatever
+# the order of the link; docs/toolchains.md has the two orders.
+cc_test(
+    name = "windows_static_handle_test",
+    size = "small",
+    srcs = ["windows_static_handle_test.cc"],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:windows"],
+    deps = ["//engine/src/flutter/fml"],
+)
+
+# The macOS toolchains' test (macos_toolchain.bzl): the same checks against
+# the Xcode SDK, and Objective-C++ through flutter_objc_library -- the rule
+# GN's .mm sources go through, since cc_library takes no Objective-C
+# (build_defs/cc/objc_library.bzl) -- with the engine's Objective-C flags
+# and Foundation from the SDK.
+flutter_objc_library(
+    name = "macos_objc_smoke",
+    srcs = ["macos_objc_smoke.mm"],
+    hdrs = ["macos_objc_smoke.h"],
+    copts = FLUTTER_COPTS + MACOS_CFLAGS_OBJCC,
+    linkopts = [
+        "-framework",
+        "Foundation",
+    ],
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = ["//engine/src:include_root"],
+)
+
+# The rule's own test, on the library above: its objects are what a build of
+# the compiles alone is given (build_defs/cc/objc_library_test.bzl).
+objc_library_test_suite(
+    name = "objc_library_test",
+    subject = ":macos_objc_smoke",
+)
+
+cc_test(
+    name = "macos_cc_toolchain_smoke_test",
+    size = "small",
+    srcs = [
+        "macos_cc_toolchain_smoke_test.cc",
+        "smoke_c_source.c",
+    ],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [
+        ":macos_objc_smoke",
+        "//engine/src:include_root",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# flutter_swift_library's test (build_defs/cc/swift_library.bzl): a Swift
+# module compiled through GN's swiftc.py, calling C through its bridging
+# header, reached from Objective-C++ through its generated header -- the
+# shape of darwin/common's InternalFlutterSwiftCommon.
+cc_library(
+    name = "macos_swift_smoke_c",
+    srcs = ["macos_swift_smoke_c.c"],
+    hdrs = ["macos_swift_smoke_c.h"],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = ["//engine/src:include_root"],
+)
+
+flutter_swift_library(
+    name = "MacosSwiftSmoke",
+    srcs = ["MacosSwiftSmoke.swift"],
+    bridge_header = "macos_swift_smoke_bridging.h",
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [":macos_swift_smoke_c"],
+)
+
+flutter_objc_library(
+    name = "macos_swift_smoke_test_objc",
+    testonly = True,
+    srcs = ["macos_swift_smoke_test.mm"],
+    copts = FLUTTER_COPTS + MACOS_CFLAGS_OBJCC,
+    linkopts = [
+        "-framework",
+        "Foundation",
+    ],
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [
+        ":MacosSwiftSmoke",
+        "//engine/src:include_root",
+        "@googletest//:gtest",
+    ],
+    alwayslink = True,
+)
+
+cc_test(
+    name = "macos_swift_smoke_test",
+    size = "small",
+    target_compatible_with = ["@platforms//os:macos"],
+    deps = [
+        ":macos_swift_smoke_test_objc",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The iOS toolchains' check (macos_toolchain.bzl's ios_clang_toolchain): the
+# macOS checks against the iPhoneOS or iPhoneSimulator SDK, as a program --
+# nothing on the host runs an iOS binary; a Mac runs the simulator build
+# under `xcrun simctl spawn`, the device build is a link check. The
+# Objective-C++ is the macOS smoke's, with the engine's iOS flags (no
+# -fapplication-extension: config.gni's flutter_cflags_objc off is_mac).
+flutter_objc_library(
+    name = "ios_objc_smoke",
+    srcs = ["macos_objc_smoke.mm"],
+    hdrs = ["macos_objc_smoke.h"],
+    copts = FLUTTER_COPTS + FLUTTER_CFLAGS_OBJCC,
+    linkopts = [
+        "-framework",
+        "Foundation",
+    ],
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:ios"],
+    deps = ["//engine/src:include_root"],
+)
+
+cc_binary(
+    name = "ios_cc_toolchain_smoke",
+    srcs = [
+        "ios_cc_toolchain_smoke.cc",
+        "smoke_c_source.c",
+    ],
+    copts = FLUTTER_COPTS,
+    local_defines = FLUTTER_LOCAL_DEFINES,
+    target_compatible_with = ["@platforms//os:ios"],
+    deps = [
+        ":ios_objc_smoke",
+        "//engine/src:include_root",
+    ],
+)

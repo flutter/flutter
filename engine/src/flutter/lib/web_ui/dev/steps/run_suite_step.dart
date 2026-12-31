@@ -39,6 +39,7 @@ class RunSuiteStep implements PipelineStep {
     this.testFiles,
     this.isOffline = false,
     this.refreshGoldens = false,
+    this.screenshotRecords,
   });
 
   /// The test suite to run.
@@ -70,6 +71,10 @@ class RunSuiteStep implements PipelineStep {
 
   /// Whether to force refresh cached goldens from Skia Gold.
   final bool refreshGoldens;
+
+  /// Where to write each screenshot with the parameters of its comparison
+  /// instead of comparing it, for a later step to send to Skia Gold.
+  final io.Directory? screenshotRecords;
 
   @override
   String get description => 'run_suite';
@@ -122,6 +127,7 @@ class RunSuiteStep implements PipelineStep {
         isVerbose: isVerbose,
         isOffline: isOffline,
         refreshGoldens: refreshGoldens,
+        screenshotRecords: screenshotRecords,
       );
     });
 

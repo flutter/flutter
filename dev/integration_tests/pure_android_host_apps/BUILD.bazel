@@ -1,0 +1,23 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Android apps without Flutter, each of which a devicelab task copies and
+# adds a Flutter module to: build_android_host_app_with_module_aar
+# (android_host_app_v2_embedding) and module_custom_host_app_name_test
+# (android_custom_host_app). A task under Bazel (//dev/devicelab) reads its
+# app from the SDK facsimile, where these files are laid
+# (//packages/flutter_tools:devicelab_android_facsimile).
+
+package(default_visibility = ["//visibility:public"])
+
+[
+    filegroup(
+        name = app,
+        srcs = glob([app + "/**"]),
+    )
+    for app in [
+        "android_custom_host_app",
+        "android_host_app_v2_embedding",
+    ]
+]

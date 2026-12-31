@@ -6,7 +6,11 @@ import 'dart:io';
 
 import 'package:path/path.dart' as path;
 
+import '../bazel.dart';
 import '../utils.dart';
+
+/// The directory's tests under Bazel (packages/flutter_tools/BUILD.bazel).
+const String _bazelShard = '//packages/flutter_tools:android_java17_shard';
 
 /// To run this test locally:
 ///
@@ -33,10 +37,37 @@ Future<void> androidJava17IntegrationToolTestsRunner() async {
           .where((String testPath) => path.basename(testPath).endsWith('_test.dart'))
           .toList();
 
-  await runDartTest(
-    toolsPath,
-    forceSingleCore: true,
-    testPaths: selectIndexOfTotalSubshard<String>(allTests),
-    collectMetrics: true,
-  );
+  final List<String> testPaths = selectIndexOfTotalSubshard<String>(allTests);
+
+  Future<void> runTests(List<String> testPaths, {bool allowNoTests = false}) {
+    return runDartTest(
+      toolsPath,
+      forceSingleCore: true,
+      testPaths: testPaths,
+      collectMetrics: true,
+      allowNoTests: allowNoTests,
+    );
+  }
+
+  // On a Linux host, where the tool's files that build for Android have
+  // Bazel targets.
+  if (useBazel && Platform.isLinux) {
+    // The tests build through the tool from the cache's facsimile.
+    await precacheForBazelToolTests(android: true);
+    final shard = BazelShard();
+    // The JDK and the Android SDK are this machine's -- the builder's
+    // dependencies, which are what the shard is about: the tests' build
+    // tools take them from the environment.
+    shard.passEnvironment(bazelToolEnvironment);
+    shard.cover(
+      <String>[_bazelShard],
+      root: toolsPath,
+      files: testPaths,
+      whole: testPaths.length == allTests.length,
+      orElse: (List<String> testPaths) => runTests(testPaths, allowNoTests: true),
+    );
+    await shard.run();
+    return;
+  }
+  await runTests(testPaths);
 }

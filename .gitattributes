@@ -32,6 +32,19 @@ bin/flutter       text eol=lf
 bin/flutter-dev   text eol=lf
 bin/dart          text eol=lf
 
+# The Bazel build reads these files as they are in the repository on every
+# host: Bazel hashes the Starlark files into MODULE.bazel.lock, which would
+# never be current where they are checked out with other line endings, and
+# the build writes the shell launchers of its tests from them; bash does not
+# take CRLF line endings.
+*.bazel            text eol=lf
+*.bzl              text eol=lf
+.bazelrc           text eol=lf
+*.bazelrc          text eol=lf
+.bazelversion      text eol=lf
+MODULE.bazel.lock  text eol=lf
+build_defs/**/*.sh text eol=lf
+
 # Never perform LF normalization on these files
 *.ico    binary
 *.jar    binary

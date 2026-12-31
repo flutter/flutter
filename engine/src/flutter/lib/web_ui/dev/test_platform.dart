@@ -408,6 +408,7 @@ class BrowserPlatform extends PlatformPlugin {
     required this.overridePathToCanvasKit,
     required this.isOffline,
     required this.refreshGoldens,
+    required this.screenshotRecords,
   }) {
     // The cascade of request handlers.
     final shelf.Cascade cascade = shelf.Cascade()
@@ -467,6 +468,7 @@ class BrowserPlatform extends PlatformPlugin {
     required bool isVerbose,
     bool isOffline = false,
     bool refreshGoldens = false,
+    Directory? screenshotRecords,
   }) async {
     final server = shelf_io.IOServer(await HttpMultiServer.loopback(0));
     return BrowserPlatform._(
@@ -481,6 +483,7 @@ class BrowserPlatform extends PlatformPlugin {
       overridePathToCanvasKit: overridePathToCanvasKit,
       isOffline: isOffline,
       refreshGoldens: refreshGoldens,
+      screenshotRecords: screenshotRecords,
     );
   }
 
@@ -515,6 +518,10 @@ class BrowserPlatform extends PlatformPlugin {
 
   /// Whether to force re-downloading baseline images from Skia Gold even if cached.
   final bool refreshGoldens;
+
+  /// Where to write each screenshot with the parameters of its comparison
+  /// instead of comparing it, for a later step to send to Skia Gold.
+  final Directory? screenshotRecords;
 
   /// The URL for this server.
   Uri get url => server.url.resolve('/');
@@ -686,6 +693,7 @@ class BrowserPlatform extends PlatformPlugin {
       isOffline: isOffline,
       refreshGoldens: refreshGoldens,
       cacheDirectory: env.environment.webUiGoldensCacheDirectory,
+      recordDirectory: screenshotRecords,
     );
   }
 

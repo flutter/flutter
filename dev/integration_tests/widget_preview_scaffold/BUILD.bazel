@@ -1,0 +1,32 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The widget preview scaffold: the hydrated copy of flutter_tools' template
+# (templates/widget_preview_scaffold) that `flutter widget-preview start`
+# hosts previews in, with tests of its own (test/BUILD.bazel).
+
+package(default_visibility = ["//visibility:public"])
+
+# The package's files, for its tests and the configurations that cover it.
+filegroup(
+    name = "sources",
+    srcs = glob(["lib/**"]) + ["pubspec.yaml"],
+)
+
+# The project as its template_change_detection_smoke_test reads it: every
+# file the template has, compared with the template's from the project's
+# directory.
+filegroup(
+    name = "project",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "BUILD.bazel",
+            "test/**",
+        ],
+    ),
+)
+
+# The tests run from the package's directory (test/BUILD.bazel).
+exports_files(["pubspec.yaml"])

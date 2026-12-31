@@ -29,7 +29,16 @@ class GenerateBuilderJsonCommand extends Command<bool> {
       path.join(environment.webUiTestDir.path, 'felt_config.yaml'),
     );
     final List<TestSuite> testSuites = config.testSuites.where((suite) => suite.enableCi).toList();
-    final Iterable<TestBundle> testBundles = testSuites.map((suite) => suite.testBundle).toSet();
+    // Only the bundles of the suites felt itself runs are compiled here
+    // (_runByFelt): the Bazel build compiles its tests itself.
+    final Set<TestBundle> feltBundles = testSuites
+        .where(_runByFelt)
+        .map((suite) => suite.testBundle)
+        .toSet();
+    final Iterable<TestBundle> testBundles = testSuites
+        .map((suite) => suite.testBundle)
+        .toSet()
+        .where(feltBundles.contains);
     _writeBuilderJson(
       _generateBuilderJson(
         testBundles.map((TestBundle bundle) => _getBundleBuildStep(bundle)).toList(),
@@ -59,6 +68,23 @@ class GenerateBuilderJsonCommand extends Command<bool> {
       'tests': tests,
     };
     return const JsonEncoder.withIndent('  ').convert(outputJson);
+  }
+
+  // The suites felt itself runs on CI: Safari's, and of Chrome's the
+  // WebParagraph suite. That suite's paragraph_test draws text with the
+  // fonts of the machine it runs on, and Skia Gold's baselines of its
+  // screenshots are a bot's; the Bazel build's browser has the build's own
+  // fonts on every machine, so the build runs the file and compares its
+  // screenshots with nothing (`no_gold` in lib/web_ui/BUILD.bazel). Until
+  // Gold has baselines drawn with the build's fonts, the screenshots are
+  // felt's to send. Every other suite of Chrome's, and Firefox's, run under
+  // Bazel alone (_getBazelTestStep).
+  bool _runByFelt(TestSuite suite) {
+    return switch (suite.runConfig.browser) {
+      BrowserName.safari => true,
+      BrowserName.chrome => suite.runConfig.enableWebParagraph,
+      BrowserName.edge || BrowserName.firefox => false,
+    };
   }
 
   Map<String, dynamic> _getBundleBuildStep(TestBundle bundle) {
@@ -95,8 +121,19 @@ class GenerateBuilderJsonCommand extends Command<bool> {
   Iterable<Map<String, Object?>> _getAllTestSteps(List<TestSuite> suites, PackageLock packageLock) {
     return <Map<String, Object?>>[
       _getAnalysisAndLicenseStep(),
-      ..._getChromeTestSteps(suites, packageLock),
-      _getTestStepForPlatformAndBrowser(suites, packageLock, 'Linux', BrowserName.firefox),
+      // Chrome's and Firefox's suites run under Bazel (_getBazelTestStep); of
+      // Chrome's, felt runs the WebParagraph suite as well (_runByFelt).
+      _getTestStep(
+        name: 'Linux run chrome WebParagraph suite',
+        suites: suites.where(
+          (suite) => suite.runConfig.browser == BrowserName.chrome && _runByFelt(suite),
+        ),
+        packageLock: packageLock,
+        browser: BrowserName.chrome,
+        droneDimensions: <String>['device_type=none', 'os=Linux'],
+      ),
+      _getBazelTestStep('Linux', BrowserName.chrome, goldctl: _goldctlDependency(packageLock)),
+      _getBazelTestStep('Linux', BrowserName.firefox),
       _getTestStepForPlatformAndBrowser(
         suites,
         packageLock,
@@ -106,40 +143,6 @@ class GenerateBuilderJsonCommand extends Command<bool> {
         cpu: 'arm64',
       ),
     ];
-  }
-
-  // Shards Chrome suites by renderer, plus one shard for engine, fallbacks
-  // and force-st suites.
-  Iterable<Map<String, Object?>> _getChromeTestSteps(
-    List<TestSuite> suites,
-    PackageLock packageLock,
-  ) {
-    final shards = <String, List<TestSuite>>{};
-    for (final TestSuite suite in suites.where(
-      (suite) => suite.runConfig.browser == BrowserName.chrome,
-    )) {
-      shards.putIfAbsent(_chromeShardName(suite), () => <TestSuite>[]).add(suite);
-    }
-    return <Map<String, Object?>>[
-      for (final MapEntry<String, List<TestSuite>> shard in shards.entries)
-        _getTestStep(
-          name: 'Linux run chrome ${shard.key} suites',
-          suites: shard.value,
-          packageLock: packageLock,
-          browser: BrowserName.chrome,
-          droneDimensions: <String>['device_type=none', 'os=Linux'],
-        ),
-    ];
-  }
-
-  String _chromeShardName(TestSuite suite) {
-    final String testSet = suite.testBundle.testSet.name;
-    if (testSet == 'engine' ||
-        testSet == 'fallbacks' ||
-        suite.runConfig.forceSingleThreadedSkwasm) {
-      return 'engine, fallbacks and force-st';
-    }
-    return suite.testBundle.compileConfigs.first.renderer.name;
   }
 
   Map<String, Object?> _getTestStepForPlatformAndBrowser(
@@ -160,6 +163,64 @@ class GenerateBuilderJsonCommand extends Command<bool> {
         'os=${specificOS ?? platform}',
         if (cpu != null) 'cpu=$cpu',
       ],
+    );
+  }
+
+  // A browser's suites as the Bazel build runs them
+  // (//engine/src/flutter/lib/web_ui:<browser>_tests; see
+  // build/bazel/docs/web_tests.md): one task. The build compiles the tests
+  // and runs each test file on RBE's workers, with its own pinned browser
+  // and the web SDK `flutter precache --web` fetches for the commit -- so
+  // the step takes no test bundle from the builds above and no browser from
+  // the recipe. With [goldctl], for a browser whose screenshots go to Skia
+  // Gold, the tests record them and the task sends them after the tests
+  // (dev/send_screenshots.dart), for which it takes goldctl as felt's own
+  // steps do (_goldctlDependency). felt's own steps for the two browsers
+  // left once this one had run on the bots: for Firefox the step is the
+  // browser's only run, for Chrome felt runs one suite besides (_runByFelt).
+  Map<String, Object?> _getBazelTestStep(
+    String platform,
+    BrowserName browser, {
+    Map<String, Object?>? goldctl,
+  }) {
+    return <String, Object?>{
+      'name': '$platform run ${browser.name} suites under Bazel',
+      'recipe': 'engine_v2/tester_engine',
+      'drone_dimensions': <String>['device_type=none', 'os=$platform'],
+      'gclient_variables': <String, Object?>{
+        'download_android_deps': false,
+        'download_bazelisk': true,
+      },
+      if (goldctl != null) 'test_dependencies': <Object?>[goldctl],
+      'tasks': <Object?>[
+        <String, Object?>{
+          'name': 'run ${browser.name} suites',
+          'language': 'python3',
+          'parameters': <String>[
+            'test',
+            '--rbe',
+            '--prebuilt-engine=web',
+            if (goldctl != null) '--screenshots',
+            '//engine/src/flutter/lib/web_ui:${browser.name}_tests',
+          ],
+          'script': 'flutter/build/bazel/bazel_ci.py',
+        },
+      ],
+    };
+  }
+
+  // The goldctl that felt's own test steps take (_getTestStep), for a step
+  // that sends screenshots another way: one version in this file.
+  Map<String, Object?> _goldctlDependency(PackageLock packageLock) {
+    final Map<String, Object?> step = _getTestStep(
+      name: '',
+      suites: const <TestSuite>[],
+      packageLock: packageLock,
+      browser: BrowserName.chrome,
+      droneDimensions: const <String>[],
+    );
+    return (step['test_dependencies']! as List<Object?>).cast<Map<String, Object?>>().singleWhere(
+      (Map<String, Object?> dependency) => dependency['dependency'] == 'goldctl',
     );
   }
 

@@ -46,7 +46,7 @@ def main():
 
   output_header = os.path.abspath(args.output_header)
   output_source = os.path.abspath(args.output_source)
-  output_header_basename = output_header[output_header.rfind('/') + 1:]
+  output_header_basename = os.path.basename(output_header)
 
   make_directories(os.path.dirname(output_header))
   make_directories(os.path.dirname(output_source))

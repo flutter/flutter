@@ -41,6 +41,7 @@ Future<void> runTasks(
   String? localWebSdk,
   String? luciBuilder,
   String? resultsPath,
+  String? taskResultPath,
   List<String>? taskArgs,
   bool useEmulator = false,
   String buildMode = 'profile',
@@ -63,6 +64,7 @@ Future<void> runTasks(
         silent: silent,
         taskArgs: taskArgs,
         resultsPath: resultsPath,
+        taskResultPath: taskResultPath,
         gitBranch: gitBranch,
         luciBuilder: luciBuilder,
         isolateParams: isolateParams,
@@ -107,6 +109,12 @@ Future<void> runTasks(
 /// A rerun wrapper for `runTask`.
 ///
 /// This separates reruns in separate sections.
+///
+/// With [taskResultPath], the task's result is also written there as JSON
+/// ([TaskResult.toJson]), as it is: for a caller that records the result
+/// itself. A run inside a Bazel test is one (dev/bots'
+/// devicelab_bazel.dart): the commit [MetricsResultWriter] records in the
+/// results file is the checkout's, and the test has no checkout.
 Future<TaskResult> rerunTask(
   String taskName, {
   String? deviceId,
@@ -118,6 +126,7 @@ Future<TaskResult> rerunTask(
   bool silent = false,
   List<String>? taskArgs,
   String? resultsPath,
+  String? taskResultPath,
   String? gitBranch,
   String? luciBuilder,
   bool useEmulator = false,
@@ -144,6 +153,9 @@ Future<TaskResult> rerunTask(
   print(const JsonEncoder.withIndent('  ').convert(result));
   section('Finished task "$taskName"');
 
+  if (taskResultPath != null) {
+    File(taskResultPath).writeAsStringSync(json.encode(result.toJson()));
+  }
   if (resultsPath != null) {
     final cocoon = MetricsResultWriter();
     await cocoon.writeTaskResultToFile(

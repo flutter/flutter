@@ -1,0 +1,14 @@
+# Copyright 2013 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# The app whose semantics the devicelab task linux_semantics_test reads over
+# AT-SPI. The task under Bazel (//dev/devicelab) runs `flutter drive` in the
+# project where the SDK facsimile lays it
+# (//packages/flutter_tools:devicelab_linux_facsimile).
+
+load("//build_defs/dart:flutter_project.bzl", "flutter_project")
+
+package(default_visibility = ["//visibility:public"])
+
+flutter_project()
