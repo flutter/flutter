@@ -27,6 +27,10 @@ import 'channel.dart';
 // The official docs to install Flutter.
 const _flutterInstallDocs = 'https://flutter.dev/setup';
 
+const _switchToStableHelp =
+    'To get the latest stable version, run "flutter channel stable" and then '
+    '"flutter upgrade". To list the other channels, run "flutter channel".';
+
 /// Dependencies required by [UpgradeCommand] and [UpgradeCommandRunner].
 abstract interface class UpgradeCommandContext
     implements
@@ -423,15 +427,22 @@ class UpgradeCommandRunner {
       if (errorString.contains('fatal: HEAD does not point to a branch')) {
         throwToolExit(
           'Unable to upgrade Flutter: Your Flutter checkout is currently not '
-          'on a release branch.\n'
-          'Use "flutter channel" to switch to an official channel, and retry. '
+          'on a release branch. This happens after checking out a specific '
+          'version with git.\n'
+          '$_switchToStableHelp\n'
           'Alternatively, re-install Flutter by going to $_flutterInstallDocs.',
         );
       } else if (errorString.contains('fatal: no upstream configured for branch')) {
+        final String channel = localVersion.channel;
+        final String help = kOfficialChannels.contains(channel)
+            ? 'To track the "$channel" channel again, run this command and then "flutter upgrade":\n'
+                  '  git -C "$workingDirectory" branch --set-upstream-to=origin/$channel $channel'
+            : _switchToStableHelp;
         throwToolExit(
           'Unable to upgrade Flutter: The current Flutter branch/channel is '
           'not tracking any remote repository.\n'
-          'Re-install Flutter by going to $_flutterInstallDocs.',
+          '$help\n'
+          'Alternatively, re-install Flutter by going to $_flutterInstallDocs.',
         );
       } else {
         throwToolExit(errorString);
