@@ -18,6 +18,7 @@ import 'icon_data.dart';
 import 'icon_theme.dart';
 import 'icon_theme_data.dart';
 import 'media_query.dart';
+import 'text_plugin.dart';
 
 /// A graphical icon widget drawn with a glyph from a font described in
 /// an [IconData] such as material's predefined [IconData]s in [Icons].
@@ -325,6 +326,10 @@ class Icon extends StatelessWidget {
     );
 
     Widget iconWidget = RichText(
+      // The glyph of an icon is not text that a text plugin should read or
+      // change, so an icon opts out of the plugins of the enclosing
+      // TextPluginScope.
+      textPlugins: const <TextPlugin>[],
       overflow: TextOverflow.visible, // Never clip.
       textDirection: textDirection, // Since we already fetched it for the assert...
       text: TextSpan(text: String.fromCharCode(icon.codePoint), style: fontStyle),
