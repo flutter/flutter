@@ -10,6 +10,37 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   const forcePressOffset = Offset(400.0, 50.0);
 
+  testWidgets('A tap uses the updated callback if the detector moves before pointer up', (
+    WidgetTester tester,
+  ) async {
+    final taps = <String>[];
+    Widget detector(Alignment alignment, String label) {
+      return Align(
+        alignment: alignment,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => taps.add(label),
+          child: const SizedBox.square(dimension: 80),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(detector(Alignment.topLeft, 'first'));
+    final Finder target = find.byType(GestureDetector);
+    final Offset start = tester.getCenter(target);
+    final TestGesture gesture = await tester.startGesture(start);
+    await tester.pumpWidget(detector(Alignment.bottomRight, 'second'));
+    expect(tester.getRect(target).contains(start), isFalse);
+    expect(taps, isEmpty);
+
+    await gesture.up();
+    expect(taps, <String>['second']);
+
+    // A fresh contact at the old position gets a new hit test.
+    await tester.tapAt(start);
+    expect(taps, <String>['second']);
+  });
+
   testWidgets('Uncontested scrolls start immediately', (WidgetTester tester) async {
     var didStartDrag = false;
     double? updatedDragDelta;
