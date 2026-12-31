@@ -1309,10 +1309,13 @@ class EditableText extends StatefulWidget {
   /// This affects the height of the field itself and does not limit the number
   /// of lines that can be entered into the field.
   ///
-  /// If this is null (default), text container starts with enough vertical space
-  /// for one line and grows to accommodate additional lines as they are entered.
-  ///
   /// This can be used in combination with [maxLines] for a varying set of behaviors.
+  ///
+  /// If this is null (default), the field is always [maxLines] lines tall. For
+  /// example, `TextField(maxLines: 4)` is four lines tall even when empty. When
+  /// [maxLines] is also null, the text container starts with enough vertical
+  /// space for one line and grows to accommodate additional lines as they are
+  /// entered.
   ///
   /// If the value is set, it must be greater than zero. If the value is greater
   /// than 1, [maxLines] should also be set to either null or greater than
@@ -1329,7 +1332,7 @@ class EditableText extends StatefulWidget {
   /// Input that always occupies at least 2 lines and has an infinite max.
   /// Expands vertically as needed.
   /// ```dart
-  /// TextField(minLines: 2)
+  /// const TextField(minLines: 2, maxLines: null)
   /// ```
   ///
   /// Input whose height starts from 2 lines and grows up to 4 lines at which
