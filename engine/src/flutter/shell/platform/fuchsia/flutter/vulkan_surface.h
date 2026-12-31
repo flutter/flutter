@@ -161,7 +161,7 @@ class VulkanSurface final : public SurfaceProducerSurface {
   vulkan::VulkanProvider& vulkan_provider_;
   VulkanImage vulkan_image_;
   vulkan::VulkanHandle<VkDeviceMemory> vk_memory_;
-  VkMemoryAllocateInfo vk_memory_info_;
+  VkMemoryAllocateInfo vk_memory_info_ = {};
   vulkan::VulkanHandle<VkFence> command_buffer_fence_;
   sk_sp<SkSurface> sk_surface_;
   fuchsia::ui::composition::BufferCollectionImportToken import_token_;

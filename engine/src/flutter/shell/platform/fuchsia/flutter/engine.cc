@@ -910,7 +910,10 @@ void Engine::WarmupSkps(
             FML_LOG(ERROR) << "Failed to create offscreen warmup surface";
             // Tell client that zero shaders were warmed up because warmup
             // failed.
-            completion_callback(0);
+            if (i == count - 1) {
+              completion_callback(0);
+              delete skp_warmup_surface;
+            }
             return;
           }
         }
