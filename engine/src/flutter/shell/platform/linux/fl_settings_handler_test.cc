@@ -57,6 +57,12 @@ TEST_F(FlSettingsHandlerTest, AlwaysUse24HourFormat) {
         EXPECT_EQ(fl_value_get_type(value), FL_VALUE_TYPE_BOOL);
         EXPECT_FALSE(fl_value_get_bool(value));
 
+        FlValue* use_24_hour =
+            fl_value_lookup_string(message, "use24HourFormat");
+        EXPECT_NE(use_24_hour, nullptr);
+        EXPECT_EQ(fl_value_get_type(use_24_hour), FL_VALUE_TYPE_BOOL);
+        EXPECT_FALSE(fl_value_get_bool(use_24_hour));
+
         return fl_value_new_null();
       },
       &called);
@@ -77,6 +83,12 @@ TEST_F(FlSettingsHandlerTest, AlwaysUse24HourFormat) {
         EXPECT_NE(value, nullptr);
         EXPECT_EQ(fl_value_get_type(value), FL_VALUE_TYPE_BOOL);
         EXPECT_TRUE(fl_value_get_bool(value));
+
+        FlValue* use_24_hour =
+            fl_value_lookup_string(message, "use24HourFormat");
+        EXPECT_NE(use_24_hour, nullptr);
+        EXPECT_EQ(fl_value_get_type(use_24_hour), FL_VALUE_TYPE_BOOL);
+        EXPECT_TRUE(fl_value_get_bool(use_24_hour));
 
         return fl_value_new_null();
       },
