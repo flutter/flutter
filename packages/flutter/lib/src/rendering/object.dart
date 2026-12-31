@@ -4680,10 +4680,13 @@ mixin ContainerRenderObjectMixin<
 mixin RelayoutWhenSystemFontsChangeMixin on RenderObject {
   /// A callback that is called when system fonts have changed.
   ///
-  /// The framework defers the invocation of the callback to the
-  /// [SchedulerPhase.transientCallbacks] phase to ensure that the
+  /// A system font change notification that arrives during
+  /// [SchedulerPhase.idle] is deferred to the start of the next frame (the
+  /// [SchedulerPhase.transientCallbacks] phase), to ensure that the
   /// [RenderObject]'s text layout is still valid when user interactions are in
   /// progress (which usually take place during the [SchedulerPhase.idle] phase).
+  /// A notification that arrives in any other phase, such as
+  /// [SchedulerPhase.midFrameMicrotasks], is dispatched without delay.
   ///
   /// By default, [markNeedsLayout] is called on the [RenderObject]
   /// implementing this mixin.
@@ -4701,14 +4704,24 @@ mixin RelayoutWhenSystemFontsChangeMixin on RenderObject {
     if (_hasPendingSystemFontsDidChangeCallBack) {
       return;
     }
-    _hasPendingSystemFontsDidChangeCallBack = true;
+    final SchedulerBinding scheduler = SchedulerBinding.instance;
+    assert(
+      scheduler.schedulerPhase != SchedulerPhase.persistentCallbacks,
+      '${objectRuntimeType(this, "RelayoutWhenSystemFontsChangeMixin")}._scheduleSystemFontsUpdate() '
+      'called during ${scheduler.schedulerPhase}, when the render tree is being laid out and painted.',
+    );
+    if (scheduler.schedulerPhase != SchedulerPhase.idle) {
+      // Layout artifacts can only be invalidated outside of the idle phase, so
+      // there is nothing to wait for: the frame that follows picks up the new
+      // fonts.
+      systemFontsDidChange();
+      return;
+    }
 
-    // The system fonts notification can arrive during any scheduler phase
-    // (e.g. midFrameMicrotasks on web when fonts load asynchronously).
-    // scheduleFrameCallback is safe to call during any phase; if called
-    // mid-frame, the callback runs in the next frame's transient callback
-    // phase since handleBeginFrame snapshots and replaces _transientCallbacks.
-    SchedulerBinding.instance.scheduleFrameCallback((Duration timeStamp) {
+    _hasPendingSystemFontsDidChangeCallBack = true;
+    // Treat the idle phase as the start of the next frame: the callback runs in
+    // the transientCallbacks phase of that frame, before it lays out.
+    scheduler.scheduleFrameCallback((Duration timeStamp) {
       assert(_hasPendingSystemFontsDidChangeCallBack);
       _hasPendingSystemFontsDidChangeCallBack = false;
       assert(
