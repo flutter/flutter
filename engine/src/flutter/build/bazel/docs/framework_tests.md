@@ -1051,6 +1051,23 @@ engine_dependency_proxy_test reads the Maven repository the Gradle plugin
 takes the engine from, and expects the storage's: it is a test of the
 prebuilt engine alone.
 
+The five tasks that Linux builders run in presubmit and that build and
+run a Linux desktop app are declared too, in a facsimile of their own
+(`//packages/flutter_tools:devicelab_linux_facsimile`): the desktop
+shard's, with the build's CMake, ninja, pkg-config and clang first on
+PATH and a display of the run's own, and the three apps the tasks run or
+drive (dev/integration_tests' ui, linux_semantics_testing and
+windowing_test). Two of them start a program the build does not bring, by
+name: linux_semantics_test a D-Bus session daemon, through which it reads
+the app over AT-SPI, and windowing_test_linux a window manager (openbox).
+Those are the machine's, as a builder's image has them. A program linked
+against the machine's libraries does not start on the runtime sysroot's,
+which every program of such a test otherwise gets, so `host_program`
+(build_defs/desktop/host_program.bzl) puts a script in the program's name
+on PATH that runs the machine's own without the build's library
+variables. On a machine without openbox windowing_test_linux runs on, and
+its cases that need a window manager fail.
+
 The runner hands a task to Bazel itself when the task is one of
 `kBazelTasks` (lib/framework/bazel_tasks.dart; the BUILD file may declare
 more tests than that list names, and a task that is not named runs in the

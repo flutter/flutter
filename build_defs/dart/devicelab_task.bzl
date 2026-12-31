@@ -11,8 +11,9 @@ The runner starts bin/tasks/<task>.dart, takes its result over the VM
 service, runs a failed task again (twice), and says in its last lines
 whether the result was flaky. Most tasks drive a phone. Some need none --
 the ones that build an app, a plugin or a module with Gradle and look at
-what the build made -- and those can run wherever the flutter tool can
-build for Android.
+what the build made, and the ones that build and run a Linux desktop app
+-- and those can run wherever the flutter tool can build for Android, or
+for the Linux desktop.
 
 devicelab_task is such a task as a test: the recipe's two commands, run in
 dev/devicelab inside the flutter tool's SDK facsimile (a
@@ -25,20 +26,25 @@ does when the task succeeded in one of its attempts.
     bazel test --config=prebuilt_engine //dev/devicelab:<task> \\
         --test_env=JAVA_HOME --test_env=ANDROID_HOME
 
+(The two variables are an Android task's; a desktop task needs neither.)
+
 Such a test is a devicelab run and is tagged as one:
 
 - `manual`: no pattern takes it; it runs when it is named.
-- `external`: it runs every time. Its Android SDK and its JDK are the
-  machine's, and Gradle's libraries come from the network: nothing of that
-  is an input Bazel knows.
+- `external`: it runs every time. It reads what is no input Bazel knows:
+  the network (Gradle's libraries, pub's packages) and programs of the
+  machine (an Android task's SDK and JDK; a D-Bus daemon and a window
+  manager for two of the desktop tasks).
 - `no-remote-exec`: on the machine, for the network and the machine's
   tools.
-- `exclusive`: alone. The task's framework starts the SDK's adb server,
-  which listens on the machine's port while the test runs and ends with
-  it; a task on a builder has the machine to itself, and so here.
+- `exclusive`: alone. A task on a builder has the machine to itself, and
+  so here: an Android task's framework starts the SDK's adb server, which
+  listens on the machine's port while the test runs and ends with it, and
+  a desktop task waits for a window and for lines of output, which a
+  loaded machine delays.
 - `cpu:4` and `resources:memory:10240`: the tool, a Gradle daemon, a
   Kotlin daemon and the dex compiler at once, as the flutter tool's own
-  tests that build for Android.
+  tests that build for Android; a desktop task gets the same.
 
 The runner's results file (`--results-file`, which the recipe passes) is
 not written here: the runner asks git for the commit it records, and the

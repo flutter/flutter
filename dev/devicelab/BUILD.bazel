@@ -11,7 +11,7 @@
 #   bazel test //dev/devicelab:tests
 #
 # And the package's tasks that need no device, each as a test (the last
-# rule below).
+# two rules below).
 
 load("@host_platform//:host.bzl", "HOST_DART_SDK")
 load("//build_defs/dart:dart_test.bzl", "dart_package_tests")
@@ -96,5 +96,29 @@ dart_package_tests(
         "plugin_dependencies_test",
         "plugin_test_android_standard",
         "plugin_test_android_variants",
+    ]
+]
+
+# The tasks that build and run a Linux desktop app, each as a test: the
+# same commands, in the facsimile with the build's desktop tools and a
+# display of the run's own. They need neither of the two variables:
+#
+#   bazel test --config=prebuilt_engine //dev/devicelab:run_debug_test_linux
+#
+# linux_semantics_test starts the machine's dbus-daemon, and
+# windowing_test_linux the machine's openbox (the facsimile's
+# host_program targets): on a machine without openbox that task runs on,
+# and its cases that need a window manager fail.
+[
+    devicelab_task(
+        name = task,
+        facsimile = "//packages/flutter_tools:devicelab_linux_facsimile",
+    )
+    for task in [
+        "linux_semantics_test",
+        "plugin_test_linux",
+        "run_debug_test_linux",
+        "run_release_test_linux",
+        "windowing_test_linux",
     ]
 ]

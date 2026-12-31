@@ -11,26 +11,30 @@ import 'package:path/path.dart' as path;
 import 'common.dart';
 
 /// The tasks the package's BUILD.bazel declares as tests: the names of the
-/// list its devicelab_task rule runs over.
+/// lists its devicelab_task rules run over, one list to a facsimile.
 Set<String> declaredTasks(String build) {
   final List<String> lines = const LineSplitter().convert(build);
-  final int rule = lines.indexWhere((String line) => line.trim() == 'devicelab_task(');
   final names = <String>{};
-  if (rule < 0) {
-    return names;
-  }
-  final int list = lines.indexWhere((String line) => line.trim() == 'for task in [', rule);
-  if (list < 0) {
-    return names;
-  }
-  for (final String line in lines.skip(list + 1)) {
-    final RegExpMatch? name = RegExp(r'^\s*"([a-z0-9_]+)",\s*$').firstMatch(line);
-    if (name == null) {
-      break;
+  var next = 0;
+  while (true) {
+    final int rule = lines.indexWhere((String line) => line.trim() == 'devicelab_task(', next);
+    if (rule < 0) {
+      return names;
     }
-    names.add(name.group(1)!);
+    final int list = lines.indexWhere((String line) => line.trim() == 'for task in [', rule);
+    if (list < 0) {
+      return names;
+    }
+    next = list + 1;
+    while (next < lines.length) {
+      final RegExpMatch? name = RegExp(r'^\s*"([a-z0-9_]+)",\s*$').firstMatch(lines[next]);
+      if (name == null) {
+        break;
+      }
+      names.add(name.group(1)!);
+      next += 1;
+    }
   }
-  return names;
 }
 
 void main() {
@@ -168,8 +172,18 @@ void main() {
     });
   });
 
+  group("the package's BUILD file", () {
+    test('declares tasks of the package as tests, and nothing else', () {
+      final Set<String> declared = declaredTasks(File('BUILD.bazel').readAsStringSync());
+      expect(declared, isNotEmpty);
+      for (final name in declared) {
+        expect(File(path.join('bin', 'tasks', '$name.dart')).existsSync(), isTrue, reason: name);
+      }
+    });
+  });
+
   group('declaredTasks', () {
-    test('reads the names of the list, whatever the line ends', () {
+    test('reads the names of every list, whatever the line ends', () {
       const lines = <String>[
         'load("//build_defs/dart:devicelab_task.bzl", "devicelab_task")',
         '',
@@ -184,8 +198,22 @@ void main() {
         '    ]',
         ']',
         '',
+        '[',
+        '    devicelab_task(',
+        '        name = task,',
+        '        facsimile = "//packages/flutter_tools:devicelab_linux_facsimile",',
+        '    )',
+        '    for task in [',
+        '        "run_debug_test_linux",',
+        '    ]',
+        ']',
+        '',
       ];
-      const names = <String>{'build_aar_module_test', 'gradle_plugin_light_apk_test'};
+      const names = <String>{
+        'build_aar_module_test',
+        'gradle_plugin_light_apk_test',
+        'run_debug_test_linux',
+      };
       expect(declaredTasks(lines.join('\n')), names);
       expect(declaredTasks(lines.join('\r\n')), names);
     });

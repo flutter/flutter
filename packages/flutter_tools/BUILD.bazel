@@ -22,6 +22,7 @@ load("//build_defs/dart:dart_test.bzl", "dart_package_tests", "dart_vm_kernel")
 load("//build_defs/dart:flutter_tool_test.bzl", "flutter_tool_facsimile", "flutter_tool_test")
 load("//build_defs/dart:pub.bzl", "PUB_WORKSPACE_PACKAGES", "pub_cache", "pub_package_config")
 load("//build_defs/desktop:build_tools.bzl", "linux_build_tools")
+load("//build_defs/desktop:host_program.bzl", "host_program")
 load("//build_defs/repositories:flutter_sdk_cache.bzl", "IOS_USB_ARTIFACTS", "ios_usb_repository")
 load("//build_defs/web:browser_launcher.bzl", "browser_launcher", "display_launcher")
 
@@ -1767,4 +1768,51 @@ flutter_tool_facsimile(
         "dev/integration_tests/pure_android_host_apps",
         "pubspec.lock",
     ],
+)
+
+# The devicelab tasks that build and run a Linux desktop app and need no
+# device (dev/devicelab's BUILD file): what those runs share. The desktop
+# shard's facsimile -- the build's CMake, ninja, pkg-config and clang first
+# on PATH, a display of the run's own -- with the apps the tasks run or
+# drive.
+#
+# Two of the tasks start a program the build does not bring, by name:
+# linux_semantics_test a D-Bus session daemon (it reads the app over
+# AT-SPI, which that daemon starts from the machine's services), and
+# windowing_test_linux a window manager. They are the machine's, as a
+# builder's image has them, and run on the machine's libraries
+# (//build_defs/desktop:host_program.bzl).
+host_program(
+    name = "host_dbus_daemon",
+    program = "dbus-daemon",
+)
+
+host_program(
+    name = "host_openbox",
+    program = "openbox",
+)
+
+flutter_tool_facsimile(
+    name = "devicelab_linux_facsimile",
+    cache = _TOOL_CACHE,
+    cache_files = _TOOL_CACHE_FILES,
+    data = _SDK_PACKAGES + _TOOL_DATA + [
+        "//dev/integration_tests/linux_semantics_testing:project",
+        "//dev/integration_tests/ui:project",
+        "//dev/integration_tests/windowing_test:project",
+    ],
+    display = ":Xvfb",
+    pub_cache = ":workspace_pub_cache",
+    runtime_package_config = ":desktop_shard_runtime_package_config",
+    sdk_files = _TOOL_SDK_FILES,
+    sdk_trees = {"@pub_workspace//:pubspecs": ""},
+    target_compatible_with = ["@platforms//os:linux"],
+    tools = [
+        ":host_dbus_daemon",
+        ":host_openbox",
+        ":linux_build_tools",
+    ],
+    visibility = ["//dev/devicelab:__pkg__"],
+    # pub touches the workspace's lock when it resolves a member.
+    writable = ["pubspec.lock"],
 )
