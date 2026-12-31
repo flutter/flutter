@@ -278,6 +278,32 @@ void main() {
       expect(outputs[1].binary, null);
     });
 
+    test('can parse a single message with an empty binary stream', () async {
+      final inputStream = StreamController<List<int>>();
+      final converter = DaemonInputStreamConverter(inputStream.stream);
+      final Stream<DaemonMessage> outputStream = converter.convertedStream;
+      final outputs = <DaemonMessage>[];
+      final StreamSubscription<DaemonMessage> subscription = outputStream.listen(outputs.add);
+      addTearDown(subscription.cancel);
+
+      inputStream.add(testCommandBinary(10, 0));
+      await pumpEventQueue();
+      expect(outputs, hasLength(1));
+      expect(outputs[0].data, testCommand(10, 0));
+      // The binary blob is empty, so its stream closes without any further
+      // input from the daemon.
+      expect(await outputs[0].binary!.toList(), isEmpty);
+
+      // The converter is still in JSON mode and parses the following message.
+      inputStream.add(testCommandBinary(20));
+      await pumpEventQueue();
+      expect(outputs, hasLength(2));
+      expect(outputs[1].data, testCommand(20));
+      expect(outputs[1].binary, isNull);
+
+      await inputStream.close();
+    });
+
     test('can parse a single message with binary stream', () async {
       final binary = <int>[1, 2, 3, 4, 5];
       final inputStream = Stream<List<int>>.fromIterable(<List<int>>[

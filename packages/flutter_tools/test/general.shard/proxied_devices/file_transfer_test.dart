@@ -95,6 +95,15 @@ void main() {
       expect(adler32.hash, adler32Hash(Uint8List.fromList(utf8.encode('abcdefg'))));
     });
 
+    test('currentBlock returns new bytes after reset when read less than one block', () {
+      final adler32 = RollingAdler32(4);
+      adler32.push(1);
+      adler32.push(2);
+      adler32.reset();
+      adler32.push(7);
+      expect(adler32.currentBlock(), <int>[7]);
+    });
+
     test('currentBlock returns the correct entry when read less than one block', () {
       final adler32 = RollingAdler32(7);
       utf8.encode('abcd').forEach(adler32.push);
@@ -187,6 +196,29 @@ void main() {
       expect(binaryForRebuilding, utf8.encode(expectedBinaryForRebuilding));
     });
 
+    test('handles reordered destination blocks without error', () async {
+      final File file1 = fileSystem.file('file1')..writeAsStringSync('abcdefgh');
+      final File file2 = fileSystem.file('file2')..writeAsStringSync('efghabcd');
+      final BlockHashes hashes = await const FileTransfer().calculateBlockHashesOfFile(
+        file1,
+        blockSize: 4,
+      );
+      final List<FileDeltaBlock> delta = await const FileTransfer().computeDelta(file2, hashes);
+      expect(delta, <FileDeltaBlock>[
+        const FileDeltaBlock.fromDestination(start: 4, size: 4),
+        const FileDeltaBlock.fromDestination(start: 0, size: 4),
+      ]);
+      final Uint8List binary = await const FileTransfer().binaryForRebuilding(file2, delta);
+      expect(binary, isEmpty);
+      final bool rebuilt = await const FileTransfer().rebuildFile(
+        file1,
+        delta,
+        const Stream<List<int>>.empty(),
+      );
+      expect(rebuilt, isTrue);
+      expect(file1.readAsStringSync(), 'efghabcd');
+    });
+
     test('rebuildFile can rebuild the correct file', () async {
       final File file = fileSystem.file('file')..writeAsStringSync(content1);
       await const FileTransfer().rebuildFile(
@@ -196,6 +228,18 @@ void main() {
       );
       expect(file.readAsStringSync(), content2);
     });
+
+    test(
+      'rebuildFile returns false without overwriting file when binary stream ends early',
+      () async {
+        final File file = fileSystem.file('file')..writeAsStringSync('abcdefgh');
+        final delta = <FileDeltaBlock>[const FileDeltaBlock.fromSource(start: 0, size: 8)];
+        final binary = Stream<List<int>>.value(<int>[1, 2, 3]);
+        final bool result = await const FileTransfer().rebuildFile(file, delta, binary);
+        expect(result, isFalse);
+        expect(file.readAsStringSync(), 'abcdefgh');
+      },
+    );
   });
 
   group('BlockHashes', () {
