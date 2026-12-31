@@ -72,6 +72,7 @@ void main() {
             androidContext: FakeAndroidContext(java: java),
             logger: loggerTest,
             processManager: processManager,
+            platform: platform,
           ),
         ],
         suppressAnalytics: true,

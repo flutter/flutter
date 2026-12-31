@@ -769,6 +769,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isTrue);
         }, processManager: processManager);
@@ -788,6 +789,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isTrue);
         }, processManager: processManager);
@@ -808,6 +810,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isTrue);
         }, processManager: processManager);
@@ -832,6 +835,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isFalse);
           // Should not have the valid string
@@ -878,6 +882,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isFalse);
           // Should not have the valid string.
@@ -906,6 +911,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isFalse);
           // Should not have the valid string.
@@ -938,6 +944,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isFalse);
           // Should not have the valid string.
@@ -970,6 +977,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isFalse);
           // Should not have the valid string.
@@ -998,6 +1006,7 @@ dependencies {
             java: java,
             logger: logger,
             processManager: processManager,
+            platform: toolContext.platform,
           );
           expect(value.success, isFalse);
           // Should not have the valid string.

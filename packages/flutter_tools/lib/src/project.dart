@@ -21,6 +21,7 @@ import 'base/config.dart';
 import 'base/error_handling_io.dart';
 import 'base/file_system.dart';
 import 'base/logger.dart';
+import 'base/platform.dart';
 import 'base/project_migrator.dart';
 import 'base/template.dart';
 import 'base/utils.dart';
@@ -1152,6 +1153,7 @@ class AndroidProject extends FlutterProjectPlatform {
     required Java? java,
     required Logger logger,
     required ProcessManager processManager,
+    required Platform platform,
   }) async {
     // Constructing ProjectValidatorResult happens here and not in
     // flutter_tools/lib/src/project_validator.dart because of the additional
@@ -1161,6 +1163,7 @@ class AndroidProject extends FlutterProjectPlatform {
       java: java,
       logger: logger,
       processManager: processManager,
+      platform: platform,
     );
 
     return ProjectValidatorResult(
@@ -1179,11 +1182,13 @@ class AndroidProject extends FlutterProjectPlatform {
     required Java? java,
     required Logger logger,
     required ProcessManager processManager,
+    Platform platform = const LocalPlatform(),
   }) async {
     final String? gradleVersion = await gradle.getGradleVersion(
       hostAppGradleRoot,
       logger,
       processManager,
+      platform: platform,
     );
     final String? agpVersion = gradle.getAgpVersion(hostAppGradleRoot, logger);
     final String? javaVersion = versionToParsableString(java?.version);
@@ -1191,6 +1196,7 @@ class AndroidProject extends FlutterProjectPlatform {
       hostAppGradleRoot,
       logger,
       processManager,
+      platform: platform,
     );
 
     // Assume valid configuration.
