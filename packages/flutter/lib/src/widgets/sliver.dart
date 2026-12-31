@@ -977,6 +977,11 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
     try {
       final newChildren = SplayTreeMap<int, Element?>();
       final Map<int, double> indexToLayoutOffset = HashMap<int, double>();
+      Map<int, Element>? debugNewIndexToElement;
+      assert(() {
+        debugNewIndexToElement = HashMap<int, Element>();
+        return true;
+      }());
       final adaptorWidget = widget as SliverMultiBoxAdaptorWidget;
       void processElement(int index) {
         _currentlyUpdatingChildIndex = index;
@@ -1017,6 +1022,32 @@ class SliverMultiBoxAdaptorElement extends RenderObjectElement
         if (childParentData != null && childParentData.layoutOffset != null) {
           indexToLayoutOffset[index] = childParentData.layoutOffset!;
         }
+
+        assert(() {
+          if (newIndex != null) {
+            final Element existing = debugNewIndexToElement!.putIfAbsent(
+              newIndex,
+              () => _childElements[index]!,
+            );
+            if (existing != _childElements[index]) {
+              throw FlutterError.fromParts(<DiagnosticsNode>[
+                ErrorSummary(
+                  'Multiple children returned the same index from findChildIndexCallback.',
+                ),
+                ErrorDescription(
+                  'The child with key $key at index $index mapped to index $newIndex, '
+                  'which is already occupied by another child '
+                  '(key: ${existing.widget.key}).',
+                ),
+                ErrorHint(
+                  'Keys must be unique among siblings in a sliver, and '
+                  'findChildIndexCallback must return a unique index for each child.',
+                ),
+              ]);
+            }
+          }
+          return true;
+        }());
 
         if (newIndex != null && newIndex != index) {
           // The layout offset of the child being moved is no longer accurate.
