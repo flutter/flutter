@@ -1353,6 +1353,46 @@ void main() {
     );
   });
 
+  testWidgets('semantics matchers compare transform', (WidgetTester tester) async {
+    // Regression test for https://github.com/flutter/flutter/issues/49082.
+    const key = Key('semantics');
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Semantics(
+          container: true,
+          child: Transform.translate(
+            offset: const Offset(10.0, 20.0),
+            child: Semantics(
+              key: key,
+              container: true,
+              label: 'foo',
+              child: const SizedBox(width: 10.0, height: 10.0),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final SemanticsNode node = tester.getSemantics(find.byKey(key));
+    final expected = Matrix4.translationValues(10.0, 20.0, 0.0);
+    final wrong = Matrix4.translationValues(1.0, 2.0, 0.0);
+
+    expect(node, matchesSemantics(label: 'foo', transform: expected));
+    expect(node, isNot(matchesSemantics(label: 'foo', transform: wrong)));
+    expect(node, containsSemantics(label: 'foo', transform: expected));
+    expect(node, isNot(containsSemantics(label: 'foo', transform: wrong)));
+    expect(node, isSemantics(label: 'foo', transform: expected));
+    expect(node, isNot(isSemantics(label: 'foo', transform: wrong)));
+
+    final mismatchDescription = StringDescription();
+    final matchState = <dynamic, dynamic>{};
+    final Matcher matcher = matchesSemantics(label: 'foo', transform: wrong);
+    expect(matcher.matches(node, matchState), isFalse);
+    matcher.describeMismatch(node, mismatchDescription, matchState, false);
+    expect(mismatchDescription.toString(), contains('transform was:'));
+  });
+
   group('isSemantics', () {
     testWidgets('matches SemanticsData', (WidgetTester tester) async {
       const key = Key('semantics');
