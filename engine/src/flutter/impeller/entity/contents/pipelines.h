@@ -63,6 +63,8 @@
 #include "impeller/entity/tiled_texture_fill.frag.h"
 #include "impeller/entity/uber_sdf.frag.h"
 #include "impeller/entity/uber_sdf.vert.h"
+#include "impeller/entity/uber_sdf_instanced.frag.h"
+#include "impeller/entity/uber_sdf_instanced.vert.h"
 #include "impeller/entity/uber_sdf_ssbo.frag.h"
 #include "impeller/entity/vertices_uber_1.frag.h"
 #include "impeller/entity/vertices_uber_2.frag.h"
@@ -161,6 +163,7 @@ using VerticesUber1Shader = RenderPipelineHandle<PorterDuffBlendVertexShader, Ve
 using VerticesUber2Shader = RenderPipelineHandle<PorterDuffBlendVertexShader, VerticesUber2FragmentShader>;
 using UberSDFPipeline = RenderPipelineHandle<UberSdfVertexShader, UberSdfFragmentShader>;
 using UberSDFSSBOPipeline = RenderPipelineHandle<UberSdfVertexShader, UberSdfSsboFragmentShader>;
+using UberSDFInstancedPipeline = RenderPipelineHandle<UberSdfInstancedVertexShader, UberSdfInstancedFragmentShader>;
 using ComplexRSEPipeline = RenderPipelineHandle<CircleVertexShader, ComplexRseFragmentShader>;
 using YUVToRGBFilterPipeline = RenderPipelineHandle<FilterPositionVertexShader, YuvToRgbFilterFragmentShader>;
 // clang-format on

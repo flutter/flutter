@@ -16,6 +16,7 @@ namespace {
 impeller::Flags SettingsToFlags(const Settings& settings) {
   return impeller::Flags{
       .use_sdfs = settings.impeller_use_sdfs,
+      .use_sdf_instancing = settings.impeller_use_sdf_instancing,
   };
 }
 }  // namespace

@@ -219,6 +219,11 @@ class ContentContext {
   PipelineRef GetYUVToRGBFilterPipeline(ContentContextOptions opts) const;
   PipelineRef GetUberSDFPipeline(ContentContextOptions opts) const;
   PipelineRef GetUberSDFSSBOPipeline(ContentContextOptions opts) const;
+  PipelineRef GetUberSDFInstancedPipeline(ContentContextOptions opts) const;
+  /// Whether the instanced UberSDF pipeline was created, which requires
+  /// `UberSDFInstanceBatch::IsSupported` when this context is constructed.
+  /// UberSDF draws may only be batched when this is true.
+  bool HasUberSDFInstancedPipeline() const;
   PipelineRef GetComplexRSEPipeline(ContentContextOptions opts) const;
 #ifdef IMPELLER_ENABLE_OPENGLES
 #if !defined(FML_OS_EMSCRIPTEN)

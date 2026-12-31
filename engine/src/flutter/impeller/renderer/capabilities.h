@@ -200,6 +200,16 @@ class Capabilities {
   /// @brief The minimum alignment of storage buffer value offsets in bytes.
   virtual size_t GetMinimumStorageBufferAlignment() const;
 
+  /// @brief The maximum number of vertex attributes a pipeline may use when
+  ///        drawing with hardware instancing and instance-rate vertex
+  ///        bindings. Returns 0 if instanced draws are not hardware
+  ///        accelerated (e.g. the backend emulates them one draw per
+  ///        instance) or not supported with multiple vertex bindings.
+  ///
+  ///        Defaults to 16, the minimum guaranteed by Vulkan; Metal supports
+  ///        at least 31.
+  virtual size_t GetMaxInstancedVertexAttributes() const;
+
   /// @brief The limits the device places on compute workgroups and
   ///        dispatches. Every limit is zero if the backend does not support
   ///        compute.

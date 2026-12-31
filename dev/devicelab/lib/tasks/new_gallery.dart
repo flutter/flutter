@@ -13,6 +13,7 @@ class NewGalleryPerfTest extends PerfTest {
     super.timeoutSeconds,
     super.forceOpenGLES,
     super.enableFixedPerformanceMode,
+    super.runEnvironment,
   }) : super(
          '${flutterDirectory.path}/dev/integration_tests/new_gallery',
          'test_driver/transitions_perf.dart',
