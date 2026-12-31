@@ -300,7 +300,7 @@ class _BottomSheetState extends State<BottomSheet> {
       dragHandleStates.remove(WidgetState.dragged);
     });
     var isClosing = false;
-    if (details.velocity.pixelsPerSecond.dy > _kMinFlingVelocity) {
+    if (details.velocity.pixelsPerSecond.dy.abs() > _kMinFlingVelocity) {
       final double flingVelocity = -details.velocity.pixelsPerSecond.dy / _childHeight;
       if (widget.animationController!.value > 0.0) {
         widget.animationController!.fling(velocity: flingVelocity);
