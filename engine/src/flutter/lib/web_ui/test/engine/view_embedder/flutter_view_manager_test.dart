@@ -7,6 +7,7 @@ import 'dart:async';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
+import 'package:ui/ui_web/src/ui_web.dart' show FlutterViewOptions;
 
 import '../../common/matchers.dart';
 
@@ -42,11 +43,11 @@ Future<void> doTests() async {
       test('stores JSOptions that getOptions can retrieve', () {
         final view = EngineFlutterView(platformDispatcher, createDomElement('div'));
         final int viewId = view.viewId;
-        final expectedOptions = JsFlutterViewOptions(hostElement: createDomElement('div'));
+        final expectedOptions = FlutterViewOptions(hostElement: createDomElement('div'));
 
-        viewManager.registerView(view, jsViewOptions: expectedOptions);
+        viewManager.registerView(view, viewOptions: expectedOptions);
 
-        final JsFlutterViewOptions? storedOptions = viewManager.getOptions(viewId);
+        final FlutterViewOptions? storedOptions = viewManager.getOptions(viewId);
         expect(storedOptions, expectedOptions);
       });
     });

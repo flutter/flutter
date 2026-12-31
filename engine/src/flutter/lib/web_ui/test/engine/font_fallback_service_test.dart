@@ -51,11 +51,12 @@ void testMain() {
 
       FallbackFontService.instance.debugReset();
 
-      debugOverrideJsConfiguration(JsFlutterConfiguration(debugSkipFontRetryDelay: true));
+      debugSkipFontRetryDelay = true;
     });
 
     tearDown(() async {
       await FallbackFontService.instance.waitForIdle();
+      debugSkipFontRetryDelay = false;
       debugOverrideJsConfiguration(null);
     });
 
@@ -71,10 +72,7 @@ void testMain() {
 
     test('retries on failure and eventually marks as permanently unavailable', () async {
       debugOverrideJsConfiguration(
-        JsFlutterConfiguration(
-          debugSkipFontRetryDelay: true,
-          fontFallbackBaseUrl: 'http://invalid-url-that-fails.com/',
-        ),
+        JsFlutterConfiguration(fontFallbackBaseUrl: 'http://invalid-url-that-fails.com/'),
       );
 
       // Arabic code point
@@ -212,10 +210,7 @@ void testMain() {
 
       // Test with trailing slash
       debugOverrideJsConfiguration(
-        JsFlutterConfiguration(
-          debugSkipFontRetryDelay: true,
-          fontFallbackBaseUrl: 'https://example.com/fonts/',
-        ),
+        JsFlutterConfiguration(fontFallbackBaseUrl: 'https://example.com/fonts/'),
       );
       FallbackFontService.instance.addMissingCodePoints(<int>[0x0627]);
       await FallbackFontService.instance.waitForIdle();
@@ -227,10 +222,7 @@ void testMain() {
       // If the user provides 'https://example.com/fonts', Uri.resolve will replace 'fonts' with the font path
       // unless 'fonts' ends with a slash.
       debugOverrideJsConfiguration(
-        JsFlutterConfiguration(
-          debugSkipFontRetryDelay: true,
-          fontFallbackBaseUrl: 'https://example.com/fonts',
-        ),
+        JsFlutterConfiguration(fontFallbackBaseUrl: 'https://example.com/fonts'),
       );
       // Reset so it tries to download again.
       FallbackFontService.instance.debugReset();

@@ -15,6 +15,11 @@ import 'noto_font.dart';
 import 'renderer.dart';
 import 'util.dart';
 
+/// If set to true, the engine will skip the 1 second delay between font
+/// download retries.
+@visibleForTesting
+bool debugSkipFontRetryDelay = false;
+
 class FallbackFontService {
   FallbackFontService._();
 
@@ -571,7 +576,7 @@ class FallbackFontService {
       attempts++;
       if (attempts < _maxRetries) {
         // Optional delay between retries to give the network time to recover.
-        if (!configuration.debugSkipFontRetryDelay) {
+        if (!debugSkipFontRetryDelay) {
           await Future<void>.delayed(_retryDelay);
         }
       }

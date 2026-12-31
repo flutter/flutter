@@ -5,9 +5,12 @@
 @TestOn('browser')
 library;
 
+import 'dart:js_interop';
+
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
+import 'package:ui/ui_web/src/ui_web.dart';
 
 void main() {
   internalBootstrapBrowserTest(() => testMain);
@@ -18,15 +21,20 @@ void testMain() {
   var initCalled = 0;
   var runCalled = 0;
 
+  setUpAll(() async {
+    await initializeEngineServices();
+    await initializeEngineUi();
+  });
+
   setUp(() {
     callOrder = 1;
     initCalled = 0;
     runCalled = 0;
   });
 
-  Future<void> mockInit([JsFlutterConfiguration? configuration]) async {
-    debugOverrideJsConfiguration(configuration);
-    addTearDown(() => debugOverrideJsConfiguration(null));
+  Future<void> mockInit([WebEngineConfiguration? config]) async {
+    FlutterConfiguration.setUserConfiguration(config);
+    addTearDown(debugResetConfiguration);
     initCalled = callOrder++;
     await Future<void>.delayed(const Duration(milliseconds: 1));
   }
@@ -86,14 +94,38 @@ void testMain() {
 
       final FlutterEngineInitializer engineInitializer = bootstrap.prepareEngineInitializer();
 
+      final initialData = <String, Object?>{'key': 'value'}.jsify()! as JSObject;
       final FlutterAppRunner appInitializer = await engineInitializer.initializeEngine(
         JsFlutterConfiguration(multiViewEnabled: true),
       );
       final FlutterApp app = await appInitializer.runApp();
-      final int viewId = app.addView(JsFlutterViewOptions(hostElement: createDomElement('div')));
-      expect(bootstrap.viewManager[viewId], isNotNull);
+      final jsOptions = JsFlutterViewOptions(
+        hostElement: createDomElement('div'),
+        viewConstraints: JsViewConstraints(
+          minWidth: 100.0,
+          maxWidth: 500.0,
+          minHeight: 150.0,
+          maxHeight: 600.0,
+        ),
+        initialData: initialData,
+      );
+      final int viewId = app.addView(jsOptions);
+      final EngineFlutterView? view = bootstrap.viewManager[viewId];
+      expect(view, isNotNull);
+      expect(
+        view!.physicalConstraints,
+        const ViewConstraints(
+              minWidth: 100.0,
+              maxWidth: 500.0,
+              minHeight: 150.0,
+              maxHeight: 600.0,
+            ) *
+            view.devicePixelRatio,
+      );
+      expect(views.getInitialData(viewId), initialData);
 
-      app.removeView(viewId);
+      final JsFlutterViewOptions? removedOptions = app.removeView(viewId);
+      expect(removedOptions, jsOptions);
       expect(bootstrap.viewManager[viewId], isNull);
     });
   });

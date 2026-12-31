@@ -804,7 +804,10 @@ void testMain() {
       view = EngineFlutterView(
         EnginePlatformDispatcher.instance,
         host,
-        viewConstraints: JsViewConstraints(minHeight: 320, maxHeight: double.infinity),
+        viewConstraints: const ui_web.FlutterViewConstraints(
+          minHeight: 320,
+          maxHeight: double.infinity,
+        ),
       );
 
       // All the metrics until now have been expressed in logical pixels, because

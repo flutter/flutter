@@ -7,6 +7,7 @@ import 'dart:js_interop_unsafe';
 import 'package:test/bootstrap/browser.dart';
 import 'package:test/test.dart';
 import 'package:ui/src/engine.dart';
+import 'package:ui/ui_web/src/ui_web.dart' show WebEngineConfiguration;
 
 void main() {
   internalBootstrapBrowserTest(() => testMain);
@@ -15,11 +16,11 @@ void main() {
 void testMain() {
   group('initializeEngineServices', () {
     test('stores user configuration', () async {
-      final config = JsFlutterConfiguration(canvasKitBaseUrl: '/canvaskit/', nonce: 'some_nonce');
+      const config = WebEngineConfiguration(canvasKitBaseUrl: '/canvaskit/', nonce: 'some_nonce');
 
       assert(domWindow['flutterConfiguration'] == null);
 
-      await initializeEngineServices(jsConfiguration: config);
+      await initializeEngineServices(engineConfiguration: config);
 
       expect(configuration.nonce, 'some_nonce');
     });
