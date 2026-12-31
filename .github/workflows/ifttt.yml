@@ -1,0 +1,87 @@
+# Copyright 2014 The Flutter Authors. All rights reserved.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file.
+
+# Checks LINT.IfChange / LINT.ThenChange annotations with
+# dev/tools/bin/check_ifttt.dart, which only needs git and the Dart SDK (no
+# packages). Its tests are in dev/tools/test/check_ifttt_test.dart and run on
+# LUCI with the other dev/tools tests.
+#
+# On pull requests, a change to lines guarded by a LINT.IfChange block must
+# also change the targets in its LINT.ThenChange. Add a line that starts with
+# NO_IFTTT=<reason> to the pull request description to skip that part of the
+# check; editing the description re-runs this workflow.
+
+name: IFTTT Lint
+
+on:
+  pull_request:
+    # Label events are intentionally not included. For first-time contributors,
+    # every run needs maintainer approval, and a pending run for a label change
+    # (e.g. `autosubmit`) blocks the pull request from entering the merge queue.
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  merge_group:
+    branches:
+      - master
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check_ifttt:
+    name: Check IFTTT annotations
+    runs-on: ubuntu-latest
+    if: ${{ github.repository == 'flutter/flutter' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read # To check out the repository.
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          # The merge commit and its parents, so that HEAD^1 is the base branch.
+          fetch-depth: 2
+          persist-credentials: false
+
+      # bin/dart downloads the Dart SDK of the engine version that it computes
+      # from HEAD. When a pull request changes the engine or DEPS, that version
+      # isn't published yet, so use the version of the base branch (HEAD^1)
+      # instead. In the merge queue, HEAD^1 can be an earlier entry whose
+      # engine isn't published either, so fall back to the tip of master.
+      # The hash mirrors bin/internal/content_aware_hash.sh. If no version is
+      # published, bin/dart picks the version as usual.
+      - name: Find a published engine version
+        id: engine
+        run: |
+          set -euo pipefail
+          # Prints the engine version of a commit if its Dart SDK is published.
+          published_version() {
+            local hash
+            git rev-parse --verify --quiet "$1^{commit}" > /dev/null || return 1
+            hash="$(git ls-tree "$1" -- DEPS engine bin/internal/release-candidate-branch.version | git hash-object --stdin)"
+            curl --silent --fail --head --location --output /dev/null \
+              "https://storage.googleapis.com/flutter_infra_release/flutter/$hash/dart-sdk-linux-x64.zip" || return 1
+            echo "$hash"
+          }
+          version="$(published_version 'HEAD^1' || published_version 'HEAD' || true)"
+          if [[ -z "$version" ]] && git fetch --quiet --no-tags --depth=1 origin master; then
+            version="$(published_version FETCH_HEAD || true)"
+          fi
+          echo "Engine version: ${version:-(computed by bin/dart)}"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Validate all annotations
+        env:
+          FLUTTER_PREBUILT_ENGINE_VERSION: ${{ steps.engine.outputs.version }}
+        run: ./bin/dart dev/tools/bin/check_ifttt.dart --validate-all --github-annotations
+
+      - name: Check changed annotations
+        if: github.event_name == 'pull_request'
+        env:
+          FLUTTER_PREBUILT_ENGINE_VERSION: ${{ steps.engine.outputs.version }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: ./bin/dart dev/tools/bin/check_ifttt.dart --base HEAD^1 --head HEAD --github-annotations

@@ -31,20 +31,33 @@ import 'android_sdk.dart';
 // When bumping, also update:
 //  * Gradle warn version in packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt
 // See https://gradle.org/releases
+// LINT.IfChange(warnGradleVersion)
 const templateDefaultGradleVersion = '9.5.0';
+// LINT.ThenChange([
+//   packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt:warnGradleVersion,
+// ])
 
 // When bumping, also update:
 //  * AGP warn version in packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt
 //  * AGP test constants in packages/flutter_tools/gradle/src/test/kotlin/FlutterPluginUtilsTest.kt
 // See https://mvnrepository.com/artifact/com.android.tools.build/gradle
+// LINT.IfChange(warnAgpVersion)
 const templateAndroidGradlePluginVersion = '9.3.1';
 const templateAndroidGradlePluginVersionForModule = '9.3.1';
+// LINT.ThenChange([
+//   packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt:warnAgpVersion,
+//   packages/flutter_tools/gradle/src/test/kotlin/FlutterPluginUtilsTest.kt:warnAgpVersion,
+// ])
 
 // When bumping, also update:
 //  * KGP version constants in packages/flutter_tools/gradle/build.gradle.kts
 //  * KGP warn version in packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt
 // See https://kotlinlang.org/docs/releases.html#release-details
+// LINT.IfChange(warnKgpVersion)
 const templateKotlinGradlePluginVersion = '2.4.20';
+// LINT.ThenChange([
+//   packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt:warnKgpVersion,
+// ])
 
 // The Flutter Gradle Plugin is only applied to app projects, and modules that
 // are built from source using (`include_flutter.groovy`). The remaining
@@ -53,15 +66,31 @@ const templateKotlinGradlePluginVersion = '2.4.20';
 // so new versions are picked up after a Flutter upgrade.
 //
 // Please see the README before changing any of these values.
+// LINT.IfChange(compileSdkVersion)
 const compileSdkVersionInt = 36;
 const compileSdkVersion = '$compileSdkVersionInt';
+// LINT.ThenChange([
+//   packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt:compileSdkVersion,
+// ])
+// LINT.IfChange(minSdkVersion)
 const minSdkVersionInt = 24;
 const minSdkVersion = '$minSdkVersionInt';
+// LINT.ThenChange([
+//   :tooOldMinSdkVersionRegex,
+//   packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt:minSdkVersion,
+//   packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt:minSdkVersion,
+// ])
+// LINT.IfChange(targetSdkVersion)
 const targetSdkVersion = '36';
+// LINT.ThenChange([
+//   packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt:targetSdkVersion,
+// ])
 // When bumping, also update:
 //  * ndkVersion constant in this file
 //  * ndkVersion in FlutterExtension in packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt
+// LINT.IfChange(ndkVersion)
 const ndkVersion = '28.2.13676358';
+// LINT.ThenChange(packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt:ndkVersion)
 final minBuildToolsVersion = Version(28, 0, 3);
 // Align with packages/flutter_tools/gradle/src/main/kotlin/DependencyVersionChecker.kt.
 final errorJavaMinVersionAndroid = Version(17, 0, 0);
@@ -181,6 +210,7 @@ final gradleOrgVersionMatch = RegExp(
   multiLine: true,
 );
 
+// LINT.IfChange(tooOldMinSdkVersionRegex)
 // This matches uncommented minSdkVersion lines in the module-level build.gradle
 // file which have minSdkVersion 16, 17, 18, 19, 20, 21, 22, 23 set with space syntax,
 // equals syntax and when using minSdk or minSdkVersion.
@@ -195,6 +225,7 @@ final tooOldMinSdkVersionSpaceMatch = RegExp(
   r'(?<=^\s*)minSdk(Version)?\s+(1[6789]|2[0123])(?=\s*(?://|$))',
   multiLine: true,
 );
+// LINT.ThenChange(:minSdkVersion)
 
 // From https://docs.gradle.org/current/userguide/command_line_interface.html#command_line_interface
 // Flag to print the versions for gradle, kotlin dsl, groovy, etc.

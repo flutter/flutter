@@ -11,9 +11,12 @@ import java.io.File
 // be sure to also modify the corresponding values in ../kotlin/NativePluginLoaderReflectionBridge.kt
 class NativePluginLoader {
     companion object {
+        // LINT.IfChange(nativeBuildKey)
         // This string must match _kFlutterPluginsHasNativeBuildKey defined in
         // packages/flutter_tools/lib/src/flutter_plugins.dart.
         const val NATIVE_BUILD_KEY = "native_build"
+        // LINT.ThenChange(packages/flutter_tools/lib/src/flutter_plugins.dart:nativeBuildKey)
+
         const val FLUTTER_PLUGINS_DEPENDENCIES_FILE = ".flutter-plugins-dependencies"
     }
 
