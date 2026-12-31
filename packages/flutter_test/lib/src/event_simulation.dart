@@ -127,6 +127,11 @@ abstract final class KeyEventSimulator {
           map = kGlfwToLogicalKey;
         case 'windows':
           map = kWindowsToLogicalKey;
+          // Windows uses VK_RETURN for both Enter keys; the scan code
+          // distinguishes the physical numpad Enter key.
+          if (key == LogicalKeyboardKey.numpadEnter) {
+            key = LogicalKeyboardKey.enter;
+          }
       }
       int? keyCode;
       for (final int code in map.keys) {

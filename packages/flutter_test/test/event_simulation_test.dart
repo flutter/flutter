@@ -78,6 +78,69 @@ void main() {
     debugKeyEventSimulatorTransitModeOverride = null;
   });
 
+  // These tests require Windows raw key data, which is not generated on web.
+  testWidgets('Windows Enter keys share a key code but not a scan code', (
+    WidgetTester tester,
+  ) async {
+    final Map<String, dynamic> enter = KeyEventSimulator.getKeyData(
+      LogicalKeyboardKey.enter,
+      platform: 'windows',
+    );
+    final Map<String, dynamic> numpadEnter = KeyEventSimulator.getKeyData(
+      LogicalKeyboardKey.numpadEnter,
+      platform: 'windows',
+    );
+
+    expect(enter['keyCode'], 0x0d);
+    expect(numpadEnter['keyCode'], 0x0d);
+    expect(enter['scanCode'], 0x001c);
+    expect(numpadEnter['scanCode'], 0xe01c);
+  }, skip: kIsWeb);
+
+  testWidgets('simulates Windows Enter and numpad Enter events', (WidgetTester tester) async {
+    final events = <KeyEvent>[];
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+
+    await tester.pumpWidget(
+      KeyboardListener(focusNode: focusNode, onKeyEvent: events.add, child: Container()),
+    );
+    focusNode.requestFocus();
+    await tester.idle();
+
+    for (final logicalKey in <LogicalKeyboardKey>[
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+    ]) {
+      final PhysicalKeyboardKey physicalKey = logicalKey == LogicalKeyboardKey.enter
+          ? PhysicalKeyboardKey.enter
+          : PhysicalKeyboardKey.numpadEnter;
+
+      await tester.sendKeyDownEvent(logicalKey, platform: 'windows');
+      expect(
+        HardwareKeyboard.instance.physicalKeysPressed,
+        equals(<PhysicalKeyboardKey>{physicalKey}),
+      );
+      expect(
+        HardwareKeyboard.instance.logicalKeysPressed,
+        equals(<LogicalKeyboardKey>{logicalKey}),
+      );
+
+      await tester.sendKeyRepeatEvent(logicalKey, platform: 'windows');
+      await tester.sendKeyUpEvent(logicalKey, platform: 'windows');
+
+      expect(events, hasLength(3));
+      _verifyKeyEvent<KeyDownEvent>(events[0], physicalKey, logicalKey, null);
+      _verifyKeyEvent<KeyRepeatEvent>(events[1], physicalKey, logicalKey, null);
+      _verifyKeyEvent<KeyUpEvent>(events[2], physicalKey, logicalKey, null);
+      expect(HardwareKeyboard.instance.physicalKeysPressed, isEmpty);
+      expect(HardwareKeyboard.instance.logicalKeysPressed, isEmpty);
+      events.clear();
+    }
+
+    await tester.pumpWidget(Container());
+  }, skip: kIsWeb);
+
   testWidgets('simulates keyboard events (RawEvent)', (WidgetTester tester) async {
     debugKeyEventSimulatorTransitModeOverride = KeyDataTransitMode.rawKeyData;
 
