@@ -204,21 +204,45 @@ void main() {
     });
   }
 
-  test('Rejects --web-content-hash combined with --enable-wasm-deferred-loading', () async {
-    final TestWebBuildCommand buildCommand = createBuildCommand();
+  test('Allows --web-content-hash combined with --enable-wasm-deferred-loading', () async {
+    var sawWasmConfig = false;
+    var sawJsConfig = false;
+    void expectDeferredContentHashConfigs(Target target, Environment environment) {
+      if (target is WebReleaseBundle) {
+        for (final Dart2WebTarget compileTarget in target.compileTargets) {
+          final WebCompilerConfig config = compileTarget.compilerConfig;
+          expect(config.webContentHash, isTrue);
+          if (config is WasmCompilerConfig) {
+            expect(config.enableWasmDeferredLoading, isTrue);
+            sawWasmConfig = true;
+          } else if (config is JsCompilerConfig) {
+            sawJsConfig = true;
+          }
+        }
+      }
+      for (final Target dependency in target.dependencies) {
+        expectDeferredContentHashConfigs(dependency, environment);
+      }
+    }
+
+    final TestWebBuildCommand buildCommand = createBuildCommand(
+      buildSystem: TestBuildSystem.all(
+        BuildResult(success: true),
+        expectDeferredContentHashConfigs,
+      ),
+    );
     final CommandRunner<void> runner = createTestCommandRunner(buildCommand);
     setupFileSystemForEndToEndTest(fileSystem);
-    await expectLater(
-      runner.run(<String>[
-        'build',
-        'web',
-        '--no-pub',
-        '--wasm',
-        '--web-content-hash',
-        '--enable-wasm-deferred-loading',
-      ]),
-      throwsToolExit(message: 'deferred loading'),
-    );
+    await runner.run(<String>[
+      'build',
+      'web',
+      '--no-pub',
+      '--wasm',
+      '--web-content-hash',
+      '--enable-wasm-deferred-loading',
+    ]);
+    expect(sawWasmConfig, isTrue);
+    expect(sawJsConfig, isTrue);
   });
 
   test(
@@ -317,7 +341,9 @@ void main() {
     expect(logger.statusText, contains('with "Cache-Control: no-cache"'));
     expect(
       logger.statusText,
-      contains('Hashed files ("main.dart.<hash>.*" and everything under "assets/")'),
+      contains(
+        'Compiled files under "flutter_build/<hash>/" and files with content hashes in their names under "assets/"',
+      ),
     );
     expect(
       logger.statusText,

@@ -77,14 +77,6 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
 
     final bool sourceMaps = getValue(WebOptions.sourceMaps);
     final bool webContentHash = getValue(WebOptions.webContentHash);
-    if (webContentHash && getValue(WebOptions.enableWasmDeferredLoading)) {
-      throwToolExit(
-        '"--web-content-hash" does not yet support deferred loading: deferred '
-        'module files keep unhashed names and can be served stale from the '
-        'browser cache alongside a new entrypoint. Build without '
-        '"--enable-wasm-deferred-loading" or without "--web-content-hash".',
-      );
-    }
     final bool? minifyJs = getValue(WebOptions.minifyJs);
     final bool? minifyWasm = getValue(WebOptions.minifyWasm);
     final bool? deprecatedJsInterop = getValue(WebOptions.deprecatedJsInterop);
@@ -209,7 +201,7 @@ class BuildWebCommand extends BuildSubCommand<BuildWebCommandContext> {
       logger.printStatus(
         '\nServing tip: Configure your web host to serve "index.html" and "flutter_bootstrap.js"\n'
         'with "Cache-Control: no-cache" (or revalidation) so browser clients immediately pick up new deployments.\n'
-        'Hashed files ("main.dart.<hash>.*" and everything under "assets/") can be served with long-term immutable caching (e.g. "Cache-Control: max-age=31536000, immutable").\n'
+        'Compiled files under "flutter_build/<hash>/" and files with content hashes in their names under "assets/" can be served with long-term immutable caching (e.g. "Cache-Control: max-age=31536000, immutable").\n'
         'Other files, including everything under "canvaskit/", are not content-hashed and should not be served with "immutable" caching.\n'
         'See https://docs.flutter.dev/deployment/web#web-content-hashing for caching guidance.',
       );
