@@ -160,7 +160,8 @@ class HostBuffer {
   /// Attempt to create a new internal buffer if the existing capacity is not
   /// sufficient.
   ///
-  /// A false return value indicates an unrecoverable allocation failure.
+  /// Returns false if allocation fails, leaving the current buffer and offset
+  /// unchanged.
   [[nodiscard]] bool MaybeCreateNewBuffer();
 
   const std::shared_ptr<DeviceBuffer>& GetCurrentBuffer() const;

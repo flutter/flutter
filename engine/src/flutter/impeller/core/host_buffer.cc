@@ -104,8 +104,8 @@ HostBuffer::TestStateQuery HostBuffer::GetStateForTest() {
 }
 
 bool HostBuffer::MaybeCreateNewBuffer() {
-  current_buffer_++;
-  if (current_buffer_ >= device_buffers_[frame_index_].size()) {
+  const size_t next_buffer = current_buffer_ + 1;
+  if (next_buffer >= device_buffers_[frame_index_].size()) {
     DeviceBufferDescriptor desc;
     desc.size = kAllocatorBlockSize;
     desc.storage_mode = StorageMode::kHostVisible;
@@ -116,6 +116,7 @@ bool HostBuffer::MaybeCreateNewBuffer() {
     }
     device_buffers_[frame_index_].push_back(std::move(buffer));
   }
+  current_buffer_ = next_buffer;
   offset_ = 0;
   return true;
 }
