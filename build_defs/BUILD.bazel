@@ -22,6 +22,7 @@ test_suite(
         "//build_defs/dart:devicelab_task_test",
         "//build_defs/dart:flutter_snapshot_test",
         "//build_defs/dart:prebuilt_sdk_test",
+        "//build_defs/desktop:host_program_test",
         "//build_defs/dist:archive_checksum_test",
         "//build_defs/dist:install_files_test",
         "//build_defs/dist:install_test",

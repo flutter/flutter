@@ -4,9 +4,13 @@
 
 # The desktop embeddings' rules: build_tools.bzl (the programs `flutter
 # build linux` runs -- cmake, ninja, pkg-config, the compilers -- from the
-# build, for the PATH of a test that runs the tool).
+# build, for the PATH of a test that runs the tool) and host_program.bzl (a
+# program of the machine that such a test starts by name, on the machine's
+# own libraries).
 
 load(":build_tools.bzl", "linux_build_tools", "linux_build_tools_test")
+load(":host_program.bzl", "host_program")
+load(":host_program_test.bzl", "host_program_test", "host_program_test_libraries")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -45,4 +49,33 @@ linux_build_tools_test(
     tags = ["manual"],
     target_compatible_with = ["@platforms//os:linux"],
     tools = ":build_tools",
+)
+
+# host_program's script on a made-up PATH (host_program_test.bzl), with
+# libraries that are two variables' names and a program no machine has.
+host_program_test_libraries(
+    name = "host_program_test_libraries",
+    directory = "BUILD.bazel",
+    variables = [
+        "GIO_MODULE_DIR",
+        "LIBGL_DRIVERS_PATH",
+    ],
+)
+
+host_program(
+    name = "host_program_under_test",
+    libraries = ":host_program_test_libraries",
+    program = "host-program-test-program",
+)
+
+host_program_test(
+    name = "host_program_test",
+    size = "small",
+    program = ":host_program_under_test",
+    target_compatible_with = ["@platforms//os:linux"],
+    variables = [
+        "GIO_MODULE_DIR",
+        "LD_LIBRARY_PATH",
+        "LIBGL_DRIVERS_PATH",
+    ],
 )
