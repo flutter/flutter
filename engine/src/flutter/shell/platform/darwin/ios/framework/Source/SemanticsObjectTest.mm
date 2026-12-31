@@ -493,6 +493,68 @@ const float kFloatCompareEpsilon = 0.001;
   XCTAssertEqual(object.isAccessibilityElement, NO);
 }
 
+- (void)testNodeWithOnlyTheFocusActionIsNotAnAccessibilityElement {
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
+      new flutter::testing::MockAccessibilityBridge());
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+  // A node the platform can ask the framework to focus, with nothing to
+  // announce and nothing a user can do to it. Making it an element would
+  // shadow the subtree it wraps, which is how adding `onFocus` to a `Focus`
+  // widget moves a platform view it contains (flutter/flutter#150030).
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0).Actions({flutter::SemanticsAction::kFocus}).Build();
+  FlutterSemanticsObject* object = [[FlutterSemanticsObject alloc] initWithBridge:bridge uid:0];
+  [object setSemanticsNode:&node];
+  XCTAssertEqual(object.isAccessibilityElement, NO);
+}
+
+- (void)testNodeWithOnlyAnAccessibilityFocusActionIsStillAnAccessibilityElement {
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
+      new flutter::testing::MockAccessibilityBridge());
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+  // The other half of `kSystemActions`, which has to keep making an element:
+  // these actions exist to be told the cursor arrived, and it only arrives on an
+  // element, so excluding them would leave the handler an app registered for one
+  // unreachable -- silently, since nothing else about the node would change.
+  flutter::SemanticsNode node = SemanticsNodeBuilder(0)
+                                    .Actions({flutter::SemanticsAction::kDidGainAccessibilityFocus})
+                                    .Build();
+  FlutterSemanticsObject* object = [[FlutterSemanticsObject alloc] initWithBridge:bridge uid:0];
+  [object setSemanticsNode:&node];
+  XCTAssertEqual(object.isAccessibilityElement, YES);
+}
+
+- (void)testNodeWithTheFocusActionAndALabelIsStillAnAccessibilityElement {
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
+      new flutter::testing::MockAccessibilityBridge());
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+  // What makes an element is something to announce or something to do. The
+  // label is the first of those, and a system action beside it takes nothing
+  // away.
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0).Label("Seek").Actions({flutter::SemanticsAction::kFocus}).Build();
+  FlutterSemanticsObject* object = [[FlutterSemanticsObject alloc] initWithBridge:bridge uid:0];
+  [object setSemanticsNode:&node];
+  XCTAssertEqual(object.isAccessibilityElement, YES);
+}
+
+- (void)testNodeWithTheFocusActionAndAUserActionIsAnAccessibilityElement {
+  fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
+      new flutter::testing::MockAccessibilityBridge());
+  fml::WeakPtr<flutter::AccessibilityBridgeIos> bridge = factory.GetWeakPtr();
+  // And the second of those: a tap is something a user does, so the node is an
+  // element even with no label, exactly as it was before. Asserted separately
+  // from the label case so that excluding too much fails here rather than
+  // passing for the wrong reason above.
+  flutter::SemanticsNode node =
+      SemanticsNodeBuilder(0)
+          .Actions({flutter::SemanticsAction::kFocus, flutter::SemanticsAction::kTap})
+          .Build();
+  FlutterSemanticsObject* object = [[FlutterSemanticsObject alloc] initWithBridge:bridge uid:0];
+  [object setSemanticsNode:&node];
+  XCTAssertEqual(object.isAccessibilityElement, YES);
+}
+
 - (void)testIntresetingSemanticsObjectWithLabelHasStaticTextTrait {
   fml::WeakPtrFactory<flutter::AccessibilityBridgeIos> factory(
       new flutter::testing::MockAccessibilityBridge());
