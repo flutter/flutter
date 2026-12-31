@@ -644,9 +644,16 @@ gn_build(
         ":android_from_windows": "host_gen_snapshot",
         "//conditions:default": "dart_wrap",
     }),
-    # No library there: the default toolchain builds nothing.
+    # No library there: the default toolchain builds nothing. And no
+    # protozero where the VM is a release VM (BUILD.gn builds none
+    # there). Where both hold the list names it twice, which the rule
+    # does not mind.
     omit_archives = select({
         ":android_from_windows": _LIBRARIES,
+        "//conditions:default": [],
+    }) + select({
+        "//engine/src/flutter/common:runtime_mode_jit_release": ["libprotozero.a"],
+        "//engine/src/flutter/common:runtime_mode_release": ["libprotozero.a"],
         "//conditions:default": [],
     }),
     out_paths = select({
@@ -892,8 +899,24 @@ _BIN_SYSTEM_LINKOPTS = select({
     "//conditions:default": ["-ldl"],
 })
 
+# perfetto's protozero, which the VM is built on where it supports perfetto
+# -- runtime_args.gni's dart_support_perfetto: every dart_runtime_mode but
+# "release", which the release and the JIT release runtime modes have
+# (_GN_ARGS). A release VM names none of it: GN links no object of it into
+# a release engine, and the wrapped build makes no archive of it there
+# (BUILD.gn; omit_archives).
+_VM_PERFETTO_DEPS = select({
+    "//engine/src/flutter/common:runtime_mode_jit_release": [],
+    "//engine/src/flutter/common:runtime_mode_release": [],
+    "//conditions:default": [":libprotozero"],
+})
+
 # //flutter/third_party/dart/runtime:libdart_jit -- the VM. Its GN deps are
-# the VM source sets (in the archive), double-conversion, protozero and ICU.
+# the VM source sets (in the archive), double-conversion, ICU and, where the
+# VM supports perfetto, protozero (_VM_PERFETTO_DEPS, at the place in the
+# list the label had before it depended on the mode: a link takes the
+# archives in the list's order, and another place is another link line in
+# every mode).
 # buildifier: disable=no-hdrs-no-alwayslink
 cc_library(
     name = "libdart_jit",
@@ -904,7 +927,7 @@ cc_library(
     deps = [
         ":libdart_jit_archive",
         ":libdouble_conversion",
-        ":libprotozero",
+    ] + _VM_PERFETTO_DEPS + [
         "@dart//:dart_api_headers",
         "@icu//:icuuc",
     ],
@@ -927,7 +950,7 @@ cc_library(
     deps = [
         ":libdart_aotruntime_archive",
         ":libdouble_conversion",
-        ":libprotozero",
+    ] + _VM_PERFETTO_DEPS + [
         "@dart//:dart_api_headers",
         "@icu//:icuuc",
     ],
@@ -1053,15 +1076,21 @@ cc_import(
 )
 
 # //flutter/third_party/dart/third_party/perfetto:libprotozero. Only linked,
-# never included, by the engine.
+# never included, by the engine; and not at all in a release VM's build,
+# which has no archive of it: the two are manual, so that a wildcard over
+# the package does not analyse them there (a VM that needs them takes them
+# as its dependencies), and are left compatible, so that a release VM
+# naming them fails where it is analysed rather than being skipped.
 # buildifier: disable=no-hdrs-no-alwayslink
 cc_library(
     name = "libprotozero",
+    tags = ["manual"],
     deps = [":libprotozero_archive"],
 )
 
 cc_import(
     name = "libprotozero_archive",
     static_library = ":libprotozero.a",
+    tags = ["manual"],
     alwayslink = True,
 )

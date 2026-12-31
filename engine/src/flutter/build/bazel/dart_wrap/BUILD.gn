@@ -50,9 +50,15 @@ group("dart_wrap") {
     "//flutter/third_party/dart/runtime/bin:gen_snapshot($host_toolchain)",
     "//flutter/third_party/dart/runtime/bin:native_assets_api",
     "//flutter/third_party/dart/third_party/double-conversion/src:libdouble_conversion",
-    "//flutter/third_party/dart/third_party/perfetto:libprotozero",
     "//flutter/third_party/dart/utils:bootstrap_compile_platform.exe($host_toolchain)",
   ]
+
+  # perfetto's protozero, which the VM is built on where it supports
+  # perfetto (runtime_args.gni: every dart_runtime_mode but "release").
+  # A release VM names none of it, and GN's release engine links none.
+  if (dart_support_perfetto) {
+    deps += [ "//flutter/third_party/dart/third_party/perfetto:libprotozero" ]
+  }
   if (!is_ios) {
     deps += [ "//flutter/third_party/dart/runtime/bin:gen_snapshot" ]
   }

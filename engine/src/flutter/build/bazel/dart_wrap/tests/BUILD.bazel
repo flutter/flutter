@@ -3,12 +3,13 @@
 # found in the LICENSE file.
 
 # Tests of the wrapped Dart SDK build: an embedder-style link of the VM
-# archive with VM start-up, and the build's parameters for an Android target
-# on a Windows host.
+# archive with VM start-up, the build's parameters for an Android target on
+# a Windows host, and perfetto's protozero by runtime mode.
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("//build_defs/cc:copts.bzl", "FLUTTER_COPTS", "FLUTTER_LOCAL_DEFINES")
 load(":android_from_windows_test.bzl", "android_from_windows_test_suite")
+load(":perfetto_test.bzl", "perfetto_test_suite")
 
 cc_test(
     name = "dart_vm_smoke_test",
@@ -43,5 +44,17 @@ cc_test(
 # (//build_defs:tests).
 android_from_windows_test_suite(
     name = "android_from_windows_test",
+    wrapped_build = "//engine/src/flutter/build/bazel/dart_wrap:dart_sdk",
+)
+
+# Perfetto's protozero where the VM supports perfetto and nowhere else: the
+# wrapped build's archive of it, and the VM's two libraries handing it to a
+# link, in each of GN's four runtime modes (perfetto_test.bzl). Analysed for
+# the host, not built; a Linux host's, among the rules' tests
+# (//build_defs:tests).
+perfetto_test_suite(
+    name = "perfetto_test",
+    libraries = "//engine/src/flutter/build/bazel/dart_wrap",
+    target_compatible_with = ["@platforms//os:linux"],
     wrapped_build = "//engine/src/flutter/build/bazel/dart_wrap:dart_sdk",
 )
