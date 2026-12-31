@@ -39,6 +39,13 @@ void main() {
     'reidbaker-agent',
     'skills',
   );
+  final String androidSkillsDirectory = path.join(
+    repoRoot.path,
+    '.agents',
+    'agents',
+    'android-agent',
+    'skills',
+  );
 
   late Level oldLevel;
   StreamSubscription<LogRecord>? subscription;
@@ -62,7 +69,7 @@ void main() {
     );
     expect(config.parsingErrors, isEmpty, reason: 'Configuration should load without errors.');
     final bool isValid = await validateSkills(
-      skillDirPaths: [skillsDirectory, reidbakerSkillsDirectory],
+      skillDirPaths: [skillsDirectory, reidbakerSkillsDirectory, androidSkillsDirectory],
       config: config,
     );
     expect(isValid, isTrue, reason: 'Skills validation failed. See above for details.');
@@ -93,7 +100,7 @@ void main() {
     }
 
     final bool isValid = await validateSkills(
-      skillDirPaths: [skillsDirectory, reidbakerSkillsDirectory],
+      skillDirPaths: [skillsDirectory, reidbakerSkillsDirectory, androidSkillsDirectory],
       customRules: [CheckBackticksRelativePathsRule(valid2SegmentPaths, repoRoot.path)],
       resolvedRuleConfigs: {
         'check-absolute-paths': const RuleConfigPatch(severity: AnalysisSeverity.disabled),
