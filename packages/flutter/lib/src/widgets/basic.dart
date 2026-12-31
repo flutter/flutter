@@ -4661,6 +4661,13 @@ class ListBody extends MultiChildRenderObjectWidget {
 /// then placed relative to the stack according to their top, right, bottom, and
 /// left properties.
 ///
+/// A stack with only positioned children takes the largest size allowed by
+/// its parent, so it needs bounded constraints in both dimensions.
+///
+/// For example, a [Column] gives its non-flex children unbounded height.
+/// To use such a stack in a [Column], wrap it in a [SizedBox] with a finite
+/// height.
+///
 /// The stack paints its children in order with the first child being at the
 /// bottom. If you want to change the order in which the children paint, you
 /// can rebuild the stack with the children in the new order. If you reorder
