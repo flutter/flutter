@@ -54,6 +54,10 @@ class TextStyle {
 
   TextStyle();
 
+  /// Uses a single font family without looking up platform defaults.
+  /// An empty family name is preserved as the sole entry.
+  explicit TextStyle(const std::string& font_family);
+
   bool equals(const TextStyle& other) const;
 };
 
