@@ -977,7 +977,7 @@ class OneFrameImageStreamCompleter extends ImageStreamCompleter {
 ///     | t6   | App frame scheduled (image frame B posted) | t6 - t1 > frameB_duration |
 ///
 class MultiFrameImageStreamCompleter extends ImageStreamCompleter {
-  /// Creates a image stream completer.
+  /// Creates an image stream completer.
   ///
   /// Immediately starts decoding the first image frame when the codec is ready.
   ///

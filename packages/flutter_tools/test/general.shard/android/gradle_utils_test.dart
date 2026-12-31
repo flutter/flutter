@@ -926,7 +926,7 @@ pluginManagement {
         GradleKgpTestData(true, kgpVersion: '1.7.0', gradleVersion: '6.7.1'),
         GradleKgpTestData(true, kgpVersion: '1.6.21', gradleVersion: '6.1.1'),
         GradleKgpTestData(true, kgpVersion: '1.6.20', gradleVersion: '7.0.2'),
-        // Gradle at the edge of the suppport window.
+        // Gradle at the edge of the support window.
         GradleKgpTestData(true, kgpVersion: '2.3.20', gradleVersion: '9.1.0'),
         GradleKgpTestData(true, kgpVersion: '2.3.10', gradleVersion: '9.0.1'),
         GradleKgpTestData(true, kgpVersion: '2.3.0', gradleVersion: '9.0.0'),

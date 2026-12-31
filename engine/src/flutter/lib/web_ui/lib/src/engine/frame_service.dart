@@ -130,7 +130,7 @@ class FrameService {
 
   /// The framework has special handling for the warm-up frame. It uses timers,
   /// ensures that there's no regular frame scheduling happening before or
-  /// between timers. So this logic here trusts the the framework fulfills its
+  /// between timers. So this logic here trusts that the framework fulfills its
   /// promises. For example, there's no check if _isFrameScheduled is already
   /// true. The assumption that no prior frames were scheduled.
   void scheduleWarmUpFrame({

@@ -78,15 +78,15 @@ void main(List<String> args) async {
   final List<String> driverArgs;
   if (buildAppOnce) {
     io.stderr.writeln('Building initial app with "flutter build apk --debug...');
-    final io.Process proccess = await io.Process.start('flutter', <String>[
+    final io.Process process = await io.Process.start('flutter', <String>[
       'build',
       'apk',
       '--debug',
       testFile.path,
     ], mode: verbose ? io.ProcessStartMode.inheritStdio : io.ProcessStartMode.normal);
-    if (await proccess.exitCode case final int exitCode when exitCode != 0) {
+    if (await process.exitCode case final int exitCode when exitCode != 0) {
       io.stderr.writeln('Failed to build (exit code = $exitCode).');
-      io.stderr.writeln(_collectStdOut(proccess));
+      io.stderr.writeln(_collectStdOut(process));
       io.exitCode = 1;
       return;
     }
@@ -107,15 +107,15 @@ void main(List<String> args) async {
   }
 
   Future<bool> runDriverTest({Map<String, String>? environment}) async {
-    final io.Process proccess = await io.Process.start(
+    final io.Process process = await io.Process.start(
       'flutter',
       driverArgs,
       mode: verbose ? io.ProcessStartMode.inheritStdio : io.ProcessStartMode.normal,
       environment: environment,
     );
-    if (await proccess.exitCode case final int exitCode when exitCode != 0) {
+    if (await process.exitCode case final int exitCode when exitCode != 0) {
       io.stderr.writeln('Failed to build (exit code = $exitCode).');
-      io.stderr.writeln(_collectStdOut(proccess));
+      io.stderr.writeln(_collectStdOut(process));
       return false;
     }
     return true;

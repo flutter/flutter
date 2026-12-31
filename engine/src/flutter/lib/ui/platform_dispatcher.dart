@@ -2456,7 +2456,7 @@ enum AppLifecycleState {
   /// [`Activity.onResume`](https://developer.android.com/reference/android/app/Activity#onResume())
   /// has been called) but does not have window focus. Examples of when apps
   /// transition to this state include when the app is partially obscured or
-  /// another activity is focused, a app running in a split screen that isn't
+  /// another activity is focused, an app running in a split screen that isn't
   /// the current app, an app interrupted by a phone call, a picture-in-picture
   /// app, a system dialog, another view. It will also be inactive when the
   /// notification window shade is down, or the application switcher is visible.

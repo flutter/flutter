@@ -139,7 +139,7 @@ void main() {
       },
     );
 
-    test('can set and retreive values from $PersistentPreferences', () async {
+    test('can set and retrieve values from $PersistentPreferences', () async {
       dtdServer = await launchDtdServer();
 
       // The properties file should be created by the PersistentProperties constructor.

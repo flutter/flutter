@@ -182,7 +182,7 @@ class ExpansibleController extends ChangeNotifier {
             'introduces a new context from which you can obtain the Expansible. In this solution, '
             'you would have an outer widget that creates the Expansible populated by instances of '
             'your new inner widgets, and then in these inner widgets you would use ExpansibleController.of().\n'
-            'An other solution is assign a GlobalKey to the Expansible, '
+            'Another solution is to assign a GlobalKey to the Expansible, '
             'then use the key.currentState property to obtain the Expansible rather than '
             'using the ExpansibleController.of() function.',
           ),
