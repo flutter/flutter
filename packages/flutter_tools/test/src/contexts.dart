@@ -1947,9 +1947,6 @@ class TestDesktopDevicesContext
   final Analytics analytics;
 
   @override
-  late final AppleContext appleContext = FakeAppleContext();
-
-  @override
   late final Artifacts artifacts = Artifacts.test(fileSystem: fs);
 
   @override
@@ -1957,6 +1954,9 @@ class TestDesktopDevicesContext
 
   @override
   late final Cache cache = _cache ?? Cache.test(fileSystem: fs, processManager: processManager);
+
+  @override
+  late final CocoaPods cocoaPods = FakeCocoaPods();
 
   @override
   late final Config config = FakeConfig();
@@ -1982,6 +1982,9 @@ class TestDesktopDevicesContext
 
   @override
   final Platform platform;
+
+  @override
+  late final PlistParser plistParser = FakePlistParser();
 
   @override
   final ProcessManager processManager;
@@ -2027,4 +2030,10 @@ class TestDesktopDevicesContext
   @override
   late final WindowsWorkflow windowsWorkflow =
       _windowsWorkflow ?? WindowsWorkflow(featureFlags: featureFlags, platform: platform);
+
+  @override
+  late final Xcode xcode = FakeXcode();
+
+  @override
+  late final XcodeProjectInterpreter xcodeProjectInterpreter = FakeXcodeProjectInterpreter();
 }

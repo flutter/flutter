@@ -39,6 +39,7 @@ import '../../src/common.dart';
 import '../../src/fake_devices.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
+import '../../src/test_ios_contexts.dart';
 
 // The command used to actually launch the app with args in release/profile.
 const kLaunchReleaseCommand = FakeCommand(
@@ -2032,13 +2033,25 @@ IOSDevice setUpIOSDevice({
     '123',
     name: 'iPhone 1',
     sdkVersion: sdkVersion,
-    featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-    toolContext: toolContext,
-    xcode: xcode ?? FakeXcode(),
+    context: TestIOSDeviceContext(
+      analytics: analytics ?? FakeAnalytics(),
+      cocoaPods: FakeCocoaPods(),
+      featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+      mdnsVmServiceDiscovery:
+          mdnsVmServiceDiscovery ??
+          MDnsVmServiceDiscovery(
+            analytics: analytics ?? FakeAnalytics(),
+            logger: logger,
+            platform: macPlatform,
+          ),
+      plistParser: FakePlistParser(),
+      templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
+      toolContext: toolContext,
+      xcode: xcode ?? FakeXcode(),
+      xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+    ),
     iProxy: IProxy.test(logger: logger, processManager: processManager ?? FakeProcessManager.any()),
     iosDeploy: iosDeploy ?? IOSDeploy(toolContext: toolContext),
-    analytics: analytics ?? FakeAnalytics(),
-    cocoaPods: FakeCocoaPods(),
     iMobileDevice: IMobileDevice(
       logger: logger,
       processManager: processManager ?? FakeProcessManager.any(),
@@ -2047,23 +2060,13 @@ IOSDevice setUpIOSDevice({
     ),
     coreDeviceControl: coreDeviceControl ?? FakeIOSCoreDeviceControl(),
     coreDeviceLauncher: coreDeviceLauncher ?? FakeIOSCoreDeviceLauncher(),
-    plistParser: FakePlistParser(),
     xcodeDebug: xcodeDebug ?? FakeXcodeDebug(),
-    xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
     cpuArch: .arm64,
     connectionInterface: interfaceType,
     isConnected: true,
     isPaired: true,
     devModeEnabled: true,
     isCoreDevice: isCoreDevice,
-    mdnsVmServiceDiscovery:
-        mdnsVmServiceDiscovery ??
-        MDnsVmServiceDiscovery(
-          analytics: analytics ?? FakeAnalytics(),
-          logger: logger,
-          platform: macPlatform,
-        ),
-    templateRenderer: templateRenderer ?? FakeTemplateRenderer(),
   );
 }
 

@@ -30,6 +30,7 @@ import 'package:unified_analytics/unified_analytics.dart';
 import '../../src/common.dart';
 import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart' hide FakeProcess;
+import '../../src/test_ios_contexts.dart';
 
 void main() {
   late BufferLogger logger;
@@ -855,31 +856,33 @@ void main() {
         );
         fileSystem = MemoryFileSystem.test();
         xcdevice = XCDevice(
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(),
-            cache: Cache.test(processManager: FakeProcessManager.any()),
-            fs: fileSystem,
-            logger: logger,
-            platform: FakePlatform(operatingSystem: 'macos'),
-            processManager: fakeProcessManager,
-            shutdownHooks: FakeShutdownHooks(),
+          context: _TestXCDeviceContext(
+            analytics: const NoOpAnalytics(),
+            cocoaPods: FakeCocoaPods(),
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: const NoOpAnalytics(),
+              logger: logger,
+              platform: FakePlatform(operatingSystem: 'macos'),
+            ),
+            plistParser: FakePlistParser(),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
+            templateRenderer: FakeTemplateRenderer(),
+            toolContext: FakeToolContext(
+              artifacts: Artifacts.test(),
+              cache: Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any()),
+              fs: fileSystem,
+              logger: logger,
+              platform: FakePlatform(operatingSystem: 'macos'),
+              processManager: fakeProcessManager,
+              shutdownHooks: FakeShutdownHooks(),
+            ),
+            xcode: xcode,
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           ),
-          xcode: xcode,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iproxy: IProxy.test(logger: logger, processManager: fakeProcessManager),
           coreDeviceControl: FakeIOSCoreDeviceControl(),
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: const NoOpAnalytics(),
-            logger: logger,
-            platform: FakePlatform(operatingSystem: 'macos'),
-          ),
-          templateLocator: const TemplateLocator(flutterRoot: ''),
           xcodeDebug: FakeXcodeDebug(),
-          analytics: const NoOpAnalytics(),
-          cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
         );
       });
 
@@ -900,34 +903,37 @@ void main() {
     test('shutdown hooks disposes xcdevice observers', () async {
       final shutdownHooks = ShutdownHooks();
 
+      final fs = MemoryFileSystem.test();
       final xcdevice = XCDevice(
-        featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-        toolContext: FakeToolContext(
-          artifacts: Artifacts.test(),
-          cache: Cache.test(processManager: FakeProcessManager.any()),
-          fs: MemoryFileSystem.test(),
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-          processManager: FakeProcessManager.any(),
-          shutdownHooks: shutdownHooks,
+        context: _TestXCDeviceContext(
+          analytics: const NoOpAnalytics(),
+          cocoaPods: FakeCocoaPods(),
+          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+            analytics: const NoOpAnalytics(),
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+          ),
+          plistParser: FakePlistParser(),
+          templateLocator: const TemplateLocator(flutterRoot: ''),
+          templateRenderer: FakeTemplateRenderer(),
+          toolContext: FakeToolContext(
+            artifacts: Artifacts.test(),
+            cache: Cache.test(fileSystem: fs, processManager: FakeProcessManager.any()),
+            fs: fs,
+            logger: logger,
+            platform: FakePlatform(operatingSystem: 'macos'),
+            processManager: FakeProcessManager.any(),
+            shutdownHooks: shutdownHooks,
+          ),
+          xcode: Xcode.test(
+            toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+          ),
+          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         ),
-        xcode: Xcode.test(
-          toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
-        ),
-        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
         iproxy: IProxy.test(logger: logger, processManager: FakeProcessManager.any()),
         coreDeviceControl: FakeIOSCoreDeviceControl(),
-        mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-          analytics: const NoOpAnalytics(),
-          logger: logger,
-          platform: FakePlatform(operatingSystem: 'macos'),
-        ),
-        templateLocator: const TemplateLocator(flutterRoot: ''),
         xcodeDebug: FakeXcodeDebug(),
-        analytics: const NoOpAnalytics(),
-        cocoaPods: FakeCocoaPods(),
-        plistParser: FakePlistParser(),
-        templateRenderer: FakeTemplateRenderer(),
       );
 
       expect(shutdownHooks.registeredHooks, hasLength(1));
@@ -962,31 +968,33 @@ void main() {
           fakeFlutterVersion: FakeFlutterVersion(),
         );
         xcdevice = XCDevice(
-          featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-          toolContext: FakeToolContext(
-            artifacts: Artifacts.test(),
-            cache: Cache.test(processManager: FakeProcessManager.any()),
-            fs: fileSystem,
-            logger: logger,
-            platform: FakePlatform(operatingSystem: 'macos'),
-            processManager: fakeProcessManager,
-            shutdownHooks: FakeShutdownHooks(),
+          context: _TestXCDeviceContext(
+            analytics: fakeAnalytics,
+            cocoaPods: FakeCocoaPods(),
+            featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+            mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+              analytics: fakeAnalytics,
+              logger: logger,
+              platform: FakePlatform(operatingSystem: 'macos'),
+            ),
+            plistParser: FakePlistParser(),
+            templateLocator: const TemplateLocator(flutterRoot: ''),
+            templateRenderer: FakeTemplateRenderer(),
+            toolContext: FakeToolContext(
+              artifacts: Artifacts.test(),
+              cache: Cache.test(fileSystem: fileSystem, processManager: FakeProcessManager.any()),
+              fs: fileSystem,
+              logger: logger,
+              platform: FakePlatform(operatingSystem: 'macos'),
+              processManager: fakeProcessManager,
+              shutdownHooks: FakeShutdownHooks(),
+            ),
+            xcode: xcode,
+            xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           ),
-          xcode: xcode,
-          xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
           iproxy: IProxy.test(logger: logger, processManager: fakeProcessManager),
           coreDeviceControl: coreDeviceControl,
-          mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-            analytics: fakeAnalytics,
-            logger: logger,
-            platform: FakePlatform(operatingSystem: 'macos'),
-          ),
-          templateLocator: const TemplateLocator(flutterRoot: ''),
           xcodeDebug: FakeXcodeDebug(),
-          analytics: fakeAnalytics,
-          cocoaPods: FakeCocoaPods(),
-          plistParser: FakePlistParser(),
-          templateRenderer: FakeTemplateRenderer(),
         );
       });
 
@@ -1765,31 +1773,36 @@ void main() {
               ),
             );
             xcdevice = XCDevice(
-              featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
-              toolContext: FakeToolContext(
-                artifacts: Artifacts.test(),
-                cache: Cache.test(processManager: FakeProcessManager.any()),
-                fs: fileSystem,
-                logger: logger,
-                platform: FakePlatform(operatingSystem: 'macos'),
-                processManager: fakeProcessManager,
-                shutdownHooks: FakeShutdownHooks(),
+              context: _TestXCDeviceContext(
+                analytics: fakeAnalytics,
+                cocoaPods: FakeCocoaPods(),
+                featureFlags: TestFeatureFlags(isLLDBDebuggingEnabled: true),
+                mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
+                  analytics: fakeAnalytics,
+                  logger: logger,
+                  platform: FakePlatform(operatingSystem: 'macos'),
+                ),
+                plistParser: FakePlistParser(),
+                templateLocator: const TemplateLocator(flutterRoot: ''),
+                templateRenderer: FakeTemplateRenderer(),
+                toolContext: FakeToolContext(
+                  artifacts: Artifacts.test(),
+                  cache: Cache.test(
+                    fileSystem: fileSystem,
+                    processManager: FakeProcessManager.any(),
+                  ),
+                  fs: fileSystem,
+                  logger: logger,
+                  platform: FakePlatform(operatingSystem: 'macos'),
+                  processManager: fakeProcessManager,
+                  shutdownHooks: FakeShutdownHooks(),
+                ),
+                xcode: xcode,
+                xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               ),
-              xcode: xcode,
-              xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
               iproxy: IProxy.test(logger: logger, processManager: fakeProcessManager),
               coreDeviceControl: coreDeviceControl,
-              mdnsVmServiceDiscovery: MDnsVmServiceDiscovery(
-                analytics: fakeAnalytics,
-                logger: logger,
-                platform: FakePlatform(operatingSystem: 'macos'),
-              ),
-              templateLocator: const TemplateLocator(flutterRoot: ''),
               xcodeDebug: FakeXcodeDebug(),
-              analytics: fakeAnalytics,
-              cocoaPods: FakeCocoaPods(),
-              plistParser: FakePlistParser(),
-              templateRenderer: FakeTemplateRenderer(),
             );
             const devicesOutput = '''
 [
@@ -2309,4 +2322,26 @@ class FakeIOSCoreDeviceProperties extends Fake implements IOSCoreDevicePropertie
 
   @override
   final String? developerModeStatus;
+}
+
+class _TestXCDeviceContext extends TestIOSDeviceContext implements XCDeviceContext {
+  _TestXCDeviceContext({
+    required super.analytics,
+    required super.cocoaPods,
+    required super.featureFlags,
+    required super.mdnsVmServiceDiscovery,
+    required super.plistParser,
+    required this.templateLocator,
+    required super.templateRenderer,
+    required super.toolContext,
+    required super.xcode,
+    required super.xcodeProjectInterpreter,
+  });
+
+  @override
+  late final Cache cache = toolContext.cache;
+  @override
+  late final ProcessManager processManager = toolContext.processManager;
+  @override
+  final TemplateLocator templateLocator;
 }
