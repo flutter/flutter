@@ -31,7 +31,7 @@ flutter/flutter repository. It is based on the more comprehensive official
 
 ### What Not to Report
 
-- **Do not report syntax errors**: Leave the detection of syntax errors to the analyzer. The review agent should focus on higher-level concerns such as logic, design, and maintainability rather than issues that automated tooling already catches.
+- **Do not report syntax errors**: If an apparent syntax error isn't caught by the analyzer, then it likely stems from a new language feature and doesn't need to be addressed. The review agent should focus on higher-level concerns such as logic, design, and maintainability rather than issues that automated tooling already catches.
 
 ## General Philosophy
 
