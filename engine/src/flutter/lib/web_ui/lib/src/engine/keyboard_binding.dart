@@ -103,18 +103,32 @@ ValueGetter<T> _cached<T>(ValueGetter<T> body) {
   };
 }
 
+/// Routes browser keyboard events to Flutter's key data and raw keyboard handlers.
+///
+/// Native inputs and textareas in platform views handle their own keystrokes.
+/// If focus moves into one of these fields while a key is down, Flutter still
+/// receives the matching keyup so the key does not remain pressed.
 class KeyboardBinding {
   KeyboardBinding._() {
-    _addEventListener('keydown', (DomEvent domEvent) {
-      final event = FlutterHtmlKeyboardEvent(domEvent as DomKeyboardEvent);
-      _converter.handleEvent(event);
-      RawKeyboard.instance?.handleHtmlEvent(domEvent);
-    });
-    _addEventListener('keyup', (DomEvent domEvent) {
-      final event = FlutterHtmlKeyboardEvent(domEvent as DomKeyboardEvent);
-      _converter.handleEvent(event);
-      RawKeyboard.instance?.handleHtmlEvent(domEvent);
-    });
+    _addEventListener('keydown', _handleKeyEvent);
+    _addEventListener('keyup', _handleKeyEvent);
+  }
+
+  void _handleKeyEvent(DomEvent domEvent) {
+    final event = domEvent as DomKeyboardEvent;
+    final DomEventTarget? target = event.target;
+    if (target != null &&
+        (target.isA<DomHTMLInputElement>() || target.isA<DomHTMLTextAreaElement>()) &&
+        (target as DomElement).closest('flt-platform-view') != null) {
+      final String? code = event.code;
+      if (event.type != 'keyup' ||
+          code == null ||
+          !_converter.keyIsPressed(KeyboardConverter._getPhysicalCode(code))) {
+        return;
+      }
+    }
+    _converter.handleEvent(FlutterHtmlKeyboardEvent(event));
+    RawKeyboard.instance?.handleHtmlEvent(event);
   }
 
   /// The singleton instance of this object.
