@@ -1212,7 +1212,7 @@ class SelectionOverlay {
 
     _magnifierController.show(
       context: context,
-      below: magnifierConfiguration.shouldDisplayHandlesInMagnifier ? null : _handles?.start,
+      below: magnifierConfiguration.shouldDisplayHandlesInMagnifier ? null : _handles,
       builder: (_) => builtMagnifier,
     );
   }
@@ -1603,7 +1603,7 @@ class SelectionOverlay {
 
   /// A pair of handles. If this is non-null, there are always 2, though the
   /// second is hidden when the selection is collapsed.
-  ({OverlayEntry start, OverlayEntry end})? _handles;
+  OverlayEntry? _handles;
 
   /// A copy/paste toolbar.
   OverlayEntry? _toolbar;
@@ -1632,19 +1632,12 @@ class SelectionOverlay {
       to: overlay.context,
     );
 
-    _handles = (
-      start: OverlayEntry(
-        builder: (BuildContext context) {
-          return capturedThemes.wrap(_buildStartHandle(context));
-        },
-      ),
-      end: OverlayEntry(
-        builder: (BuildContext context) {
-          return capturedThemes.wrap(_buildEndHandle(context));
-        },
-      ),
+    _handles = OverlayEntry(
+      builder: (BuildContext context) {
+        return capturedThemes.wrap(_buildHandles(context));
+      },
     );
-    overlay.insertAll(<OverlayEntry>[_handles!.start, _handles!.end]);
+    overlay.insert(_handles!);
   }
 
   /// {@template flutter.widgets.SelectionOverlay.hideHandles}
@@ -1652,12 +1645,17 @@ class SelectionOverlay {
   /// {@endtemplate}
   void hideHandles() {
     if (_handles != null) {
-      _handles!.start.remove();
-      _handles!.start.dispose();
-      _handles!.end.remove();
-      _handles!.end.dispose();
+      _handles!.remove();
+      _handles!.dispose();
       _handles = null;
     }
+  }
+
+  Widget _buildHandles(BuildContext context) {
+    return _SelectionHandlesContainer(
+      startHandle: _buildStartHandle(context),
+      endHandle: _buildEndHandle(context),
+    );
   }
 
   /// {@template flutter.widgets.SelectionOverlay.showToolbar}
@@ -1673,7 +1671,7 @@ class SelectionOverlay {
         this.context,
         rootOverlay: true,
         debugRequiredFor: debugRequiredFor,
-      ).insert(_toolbar!, above: _handles?.end);
+      ).insert(_toolbar!, above: _handles);
       return;
     }
 
@@ -1731,8 +1729,7 @@ class SelectionOverlay {
       _buildScheduled = true;
       SchedulerBinding.instance.addPostFrameCallback((Duration duration) {
         _buildScheduled = false;
-        _handles?.start.markNeedsBuild();
-        _handles?.end.markNeedsBuild();
+        _handles?.markNeedsBuild();
         _toolbar?.markNeedsBuild();
         if (_contextMenuController.isShown) {
           _contextMenuController.markNeedsBuild();
@@ -1741,10 +1738,7 @@ class SelectionOverlay {
         }
       }, debugLabel: 'SelectionOverlay.markNeedsBuild');
     } else {
-      if (_handles != null) {
-        _handles!.start.markNeedsBuild();
-        _handles!.end.markNeedsBuild();
-      }
+      _handles?.markNeedsBuild();
       _toolbar?.markNeedsBuild();
       if (_contextMenuController.isShown) {
         _contextMenuController.markNeedsBuild();
@@ -2009,6 +2003,217 @@ class _SelectionToolbarWrapperState extends State<_SelectionToolbarWrapper>
   }
 }
 
+class _SelectionHandleTarget extends SingleChildRenderObjectWidget {
+  const _SelectionHandleTarget({required this.handleRect, required super.child});
+
+  final Rect handleRect;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) {
+    return _RenderSelectionHandleTarget(handleRect: handleRect);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderSelectionHandleTarget renderObject,
+  ) {
+    renderObject.handleRect = handleRect;
+  }
+}
+
+class _RenderSelectionHandleTarget extends RenderProxyBox {
+  _RenderSelectionHandleTarget({required this.handleRect});
+
+  Rect handleRect;
+}
+
+enum _SelectionHandleRole { start, end }
+
+class _SelectionHandleParentData extends ContainerBoxParentData<RenderBox> {
+  _SelectionHandleRole? role;
+}
+
+class _SelectionHandleParentDataWidget extends ParentDataWidget<_SelectionHandleParentData> {
+  const _SelectionHandleParentDataWidget({required this.role, required super.child});
+
+  final _SelectionHandleRole role;
+
+  @override
+  void applyParentData(RenderObject renderObject) {
+    assert(renderObject.parentData is _SelectionHandleParentData);
+    final parentData = renderObject.parentData! as _SelectionHandleParentData;
+    if (parentData.role != role) {
+      parentData.role = role;
+      final RenderObject? targetParent = renderObject.parent;
+      if (targetParent is RenderObject) {
+        targetParent.markNeedsLayout();
+      }
+    }
+  }
+
+  @override
+  Type get debugTypicalAncestorWidgetClass => _SelectionHandlesContainer;
+}
+
+class _SelectionHandlesContainer extends MultiChildRenderObjectWidget {
+  _SelectionHandlesContainer({required Widget startHandle, required Widget endHandle})
+    : super(
+        children: <Widget>[
+          _SelectionHandleParentDataWidget(role: _SelectionHandleRole.start, child: startHandle),
+          _SelectionHandleParentDataWidget(role: _SelectionHandleRole.end, child: endHandle),
+        ],
+      );
+
+  @override
+  RenderSelectionHandles createRenderObject(BuildContext context) {
+    return RenderSelectionHandles();
+  }
+}
+
+/// Renders selection handle children in an overlay, hit testing the visually closer handle first.
+class RenderSelectionHandles extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _SelectionHandleParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox, _SelectionHandleParentData> {
+  @override
+  void setupParentData(RenderObject child) {
+    if (child.parentData is! _SelectionHandleParentData) {
+      child.parentData = _SelectionHandleParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    RenderBox? child = firstChild;
+    while (child != null) {
+      final childParentData = child.parentData! as _SelectionHandleParentData;
+      child.layout(constraints);
+      child = childParentData.nextSibling;
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    defaultPaint(context, offset);
+  }
+
+  _RenderSelectionHandleTarget? _findHandleTarget(RenderObject? root) {
+    if (root == null) {
+      return null;
+    }
+    if (root is _RenderSelectionHandleTarget) {
+      return root;
+    }
+    _RenderSelectionHandleTarget? result;
+    root.visitChildren((RenderObject child) {
+      result ??= _findHandleTarget(child);
+    });
+    return result;
+  }
+
+  Rect _getGlobalHandleRect(_RenderSelectionHandleTarget target) {
+    final List<Offset> corners = <Offset>[
+      target.handleRect.topLeft,
+      target.handleRect.topRight,
+      target.handleRect.bottomLeft,
+      target.handleRect.bottomRight,
+    ].map(target.localToGlobal).toList();
+
+    return Rect.fromLTRB(
+      corners.map((Offset p) => p.dx).reduce(math.min),
+      corners.map((Offset p) => p.dy).reduce(math.min),
+      corners.map((Offset p) => p.dx).reduce(math.max),
+      corners.map((Offset p) => p.dy).reduce(math.max),
+    );
+  }
+
+  double _distanceSquaredToRect(Offset point, Rect rect) {
+    final double dx = point.dx < rect.left
+        ? rect.left - point.dx
+        : point.dx > rect.right
+        ? point.dx - rect.right
+        : 0.0;
+    final double dy = point.dy < rect.top
+        ? rect.top - point.dy
+        : point.dy > rect.bottom
+        ? point.dy - rect.bottom
+        : 0.0;
+
+    return dx * dx + dy * dy;
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    RenderBox? startChild;
+    RenderBox? endChild;
+
+    RenderBox? child = firstChild;
+    while (child != null) {
+      final childParentData = child.parentData! as _SelectionHandleParentData;
+      if (childParentData.role == _SelectionHandleRole.start) {
+        startChild = child;
+      } else if (childParentData.role == _SelectionHandleRole.end) {
+        endChild = child;
+      }
+      child = childParentData.nextSibling;
+    }
+
+    final _RenderSelectionHandleTarget? startTarget = _findHandleTarget(startChild);
+    final _RenderSelectionHandleTarget? endTarget = _findHandleTarget(endChild);
+
+    final hitTestOrder = <RenderBox>[];
+
+    if (startChild != null && endChild != null && startTarget != null && endTarget != null) {
+      final Offset globalPosition = localToGlobal(position);
+      final Rect startRect = _getGlobalHandleRect(startTarget);
+      final Rect endRect = _getGlobalHandleRect(endTarget);
+
+      final double startDistance = _distanceSquaredToRect(globalPosition, startRect);
+      final double endDistance = _distanceSquaredToRect(globalPosition, endRect);
+
+      final bool endIsCloser =
+          endDistance < startDistance ||
+          (endDistance == startDistance &&
+              (globalPosition - endRect.center).distanceSquared <
+                  (globalPosition - startRect.center).distanceSquared);
+
+      if (endIsCloser) {
+        hitTestOrder.add(endChild);
+        hitTestOrder.add(startChild);
+      } else {
+        hitTestOrder.add(startChild);
+        hitTestOrder.add(endChild);
+      }
+    } else {
+      child = lastChild;
+      while (child != null) {
+        hitTestOrder.add(child);
+        final childParentData = child.parentData! as _SelectionHandleParentData;
+        child = childParentData.previousSibling;
+      }
+    }
+
+    for (final child in hitTestOrder) {
+      final childParentData = child.parentData! as _SelectionHandleParentData;
+      final bool isHit = result.addWithPaintOffset(
+        offset: childParentData.offset,
+        position: position,
+        hitTest: (BoxHitTestResult result, Offset transformed) {
+          assert(transformed == position - childParentData.offset);
+          return child.hitTest(result, position: transformed);
+        },
+      );
+      if (isHit) {
+        return true;
+      }
+    }
+
+    return false;
+  }
+}
+
 /// This widget represents a single draggable selection handle.
 class _SelectionHandleOverlay extends StatefulWidget {
   /// Create selection overlay.
@@ -2133,43 +2338,46 @@ class _SelectionHandleOverlayState extends State<_SelectionHandleOverlay>
           height: interactiveRect.height,
           child: Align(
             alignment: Alignment.topLeft,
-            child: RawGestureDetector(
-              behavior: HitTestBehavior.translucent,
-              gestures: <Type, GestureRecognizerFactory>{
-                PanGestureRecognizer: GestureRecognizerFactoryWithHandlers<PanGestureRecognizer>(
-                  () => PanGestureRecognizer(
-                    debugOwner: this,
-                    // Mouse events select the text and do not drag the cursor.
-                    supportedDevices: <PointerDeviceKind>{
-                      PointerDeviceKind.touch,
-                      PointerDeviceKind.stylus,
-                      PointerDeviceKind.unknown,
+            child: _SelectionHandleTarget(
+              handleRect: handleRect.shift(Offset(padding.left, padding.top)),
+              child: RawGestureDetector(
+                behavior: HitTestBehavior.translucent,
+                gestures: <Type, GestureRecognizerFactory>{
+                  PanGestureRecognizer: GestureRecognizerFactoryWithHandlers<PanGestureRecognizer>(
+                    () => PanGestureRecognizer(
+                      debugOwner: this,
+                      // Mouse events select the text and do not drag the cursor.
+                      supportedDevices: <PointerDeviceKind>{
+                        PointerDeviceKind.touch,
+                        PointerDeviceKind.stylus,
+                        PointerDeviceKind.unknown,
+                      },
+                    ),
+                    (PanGestureRecognizer instance) {
+                      instance
+                        ..dragStartBehavior = widget.dragStartBehavior
+                        ..gestureSettings = eagerlyAcceptDragWhenCollapsed
+                            ? const DeviceGestureSettings(touchSlop: 1.0)
+                            : null
+                        ..onStart = widget.onSelectionHandleDragStart
+                        ..onUpdate = widget.onSelectionHandleDragUpdate
+                        ..onEnd = widget.onSelectionHandleDragEnd;
                     },
                   ),
-                  (PanGestureRecognizer instance) {
-                    instance
-                      ..dragStartBehavior = widget.dragStartBehavior
-                      ..gestureSettings = eagerlyAcceptDragWhenCollapsed
-                          ? const DeviceGestureSettings(touchSlop: 1.0)
-                          : null
-                      ..onStart = widget.onSelectionHandleDragStart
-                      ..onUpdate = widget.onSelectionHandleDragUpdate
-                      ..onEnd = widget.onSelectionHandleDragEnd;
-                  },
-                ),
-              },
-              child: Padding(
-                padding: EdgeInsets.only(
-                  left: padding.left,
-                  top: padding.top,
-                  right: padding.right,
-                  bottom: padding.bottom,
-                ),
-                child: widget.selectionControls.buildHandle(
-                  context,
-                  widget.type,
-                  widget.preferredLineHeight,
-                  widget.onSelectionHandleTapped,
+                },
+                child: Padding(
+                  padding: EdgeInsets.only(
+                    left: padding.left,
+                    top: padding.top,
+                    right: padding.right,
+                    bottom: padding.bottom,
+                  ),
+                  child: widget.selectionControls.buildHandle(
+                    context,
+                    widget.type,
+                    widget.preferredLineHeight,
+                    widget.onSelectionHandleTapped,
+                  ),
                 ),
               ),
             ),
