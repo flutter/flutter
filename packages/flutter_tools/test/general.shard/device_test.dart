@@ -676,6 +676,8 @@ void main() {
             runHeadless: true,
             browserDebugPort: 9222,
             browserFlags: <String>['--flag1', '--flag2'],
+            browserDefaultFlags: false,
+            browserOmitFlags: <String>['--bwsi'],
             enableExpressionEvaluation: true,
             launchUrl: 'http://localhost:8080/app',
             crossOriginIsolation: true,
@@ -722,6 +724,8 @@ void main() {
       expect(deserialized.webConfig.runHeadless, true);
       expect(deserialized.webConfig.browserDebugPort, 9222);
       expect(deserialized.webConfig.browserFlags, <String>['--flag1', '--flag2']);
+      expect(deserialized.webConfig.browserDefaultFlags, false);
+      expect(deserialized.webConfig.browserOmitFlags, <String>['--bwsi']);
       expect(deserialized.webConfig.enableExpressionEvaluation, true);
       expect(deserialized.webConfig.launchUrl, 'http://localhost:8080/app');
       expect(deserialized.webConfig.crossOriginIsolation, true);
@@ -757,6 +761,8 @@ void main() {
       expect(defaultConfig.runHeadless, isFalse);
       expect(defaultConfig.browserDebugPort, isNull);
       expect(defaultConfig.browserFlags, isEmpty);
+      expect(defaultConfig.browserDefaultFlags, isTrue);
+      expect(defaultConfig.browserOmitFlags, isEmpty);
       expect(defaultConfig.enableExpressionEvaluation, isFalse);
       expect(defaultConfig.launchUrl, isNull);
       expect(defaultConfig.crossOriginIsolation, isFalse);

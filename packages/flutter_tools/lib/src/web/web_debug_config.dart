@@ -14,6 +14,8 @@ class WebDebugConfig implements PlatformDebuggingOptions {
   const WebDebugConfig({
     this.browserDebugPort,
     this.browserFlags = const <String>[],
+    this.browserDefaultFlags = true,
+    this.browserOmitFlags = const <String>[],
     bool? crossOriginIsolation,
     this.devServerConfig,
     this.enableExposeUrl = false,
@@ -41,6 +43,10 @@ class WebDebugConfig implements PlatformDebuggingOptions {
     browserDebugPort: json[_kWebBrowserDebugPortKey] as int?,
     browserFlags:
         (json[_kWebBrowserFlagsKey] as List<Object?>?)?.cast<String>() ?? const <String>[],
+    // Backwards compatible when older tools omit these keys.
+    browserDefaultFlags: json[_kWebBrowserDefaultFlagsKey] as bool? ?? true,
+    browserOmitFlags:
+        (json[_kWebBrowserOmitFlagsKey] as List<Object?>?)?.cast<String>() ?? const <String>[],
     enableExpressionEvaluation: json[_kWebEnableExpressionEvaluationKey] as bool? ?? false,
     launchUrl: json[_kWebLaunchUrlKey] as String?,
     crossOriginIsolation: json[_kWebCrossOriginIsolationKey] as bool?,
@@ -74,6 +80,8 @@ class WebDebugConfig implements PlatformDebuggingOptions {
   static const _kWebRunHeadlessKey = 'webRunHeadless';
   static const _kWebBrowserDebugPortKey = 'webBrowserDebugPort';
   static const _kWebBrowserFlagsKey = 'webBrowserFlags';
+  static const _kWebBrowserDefaultFlagsKey = 'webBrowserDefaultFlags';
+  static const _kWebBrowserOmitFlagsKey = 'webBrowserOmitFlags';
   static const _kWebEnableExpressionEvaluationKey = 'webEnableExpressionEvaluation';
   static const _kWebLaunchUrlKey = 'webLaunchUrl';
   static const _kWebCrossOriginIsolationKey = 'webCrossOriginIsolation';
@@ -91,6 +99,8 @@ class WebDebugConfig implements PlatformDebuggingOptions {
     _kWebRunHeadlessKey,
     _kWebBrowserDebugPortKey,
     _kWebBrowserFlagsKey,
+    _kWebBrowserDefaultFlagsKey,
+    _kWebBrowserOmitFlagsKey,
     _kWebEnableExpressionEvaluationKey,
     _kWebLaunchUrlKey,
     _kWebCrossOriginIsolationKey,
@@ -130,6 +140,16 @@ class WebDebugConfig implements PlatformDebuggingOptions {
 
   /// Additional command-line flags to pass to the browser when launching.
   final List<String> browserFlags;
+
+  /// Whether to pass Flutter's default browser launch flags.
+  ///
+  /// Essential flags such as `--user-data-dir` and `--remote-debugging-port`
+  /// are always applied. When false, convenience defaults (for example `--bwsi`)
+  /// are omitted.
+  final bool browserDefaultFlags;
+
+  /// Flutter default browser flags to omit by switch name.
+  final List<String> browserOmitFlags;
 
   /// Whether expression evaluation is enabled in the web debugger.
   final bool enableExpressionEvaluation;
@@ -171,6 +191,8 @@ class WebDebugConfig implements PlatformDebuggingOptions {
     _kWebRunHeadlessKey: runHeadless,
     _kWebBrowserDebugPortKey: browserDebugPort,
     _kWebBrowserFlagsKey: browserFlags,
+    _kWebBrowserDefaultFlagsKey: browserDefaultFlags,
+    _kWebBrowserOmitFlagsKey: browserOmitFlags,
     _kWebEnableExpressionEvaluationKey: enableExpressionEvaluation,
     _kWebLaunchUrlKey: launchUrl,
     _kWebCrossOriginIsolationKey: crossOriginIsolation,

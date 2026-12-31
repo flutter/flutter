@@ -62,6 +62,8 @@ class _RecordingChromiumLauncher extends ChromiumLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    bool webBrowserDefaultFlags = true,
+    List<String> webBrowserOmitFlags = const <String>[],
   }) async {
     lastWebBrowserFlags = List<String>.from(webBrowserFlags);
     throw const _TestBrowserLaunchException();
@@ -91,6 +93,8 @@ class _ThrowingChromiumLauncher extends ChromiumLauncher {
     bool skipCheck = false,
     Directory? cacheDir,
     List<String> webBrowserFlags = const <String>[],
+    bool webBrowserDefaultFlags = true,
+    List<String> webBrowserOmitFlags = const <String>[],
   }) async {
     launchCount++;
     return await onLaunch();

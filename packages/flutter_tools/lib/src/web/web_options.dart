@@ -300,7 +300,33 @@ abstract final class WebOptions {
         'Additional flag to pass to a browser instance at startup.\n'
         'Chrome: https://www.chromium.org/developers/how-tos/run-chromium-with-flags/\n'
         'Firefox: https://wiki.mozilla.org/Firefox/CommandLineOptions\n'
-        'Multiple flags can be passed by repeating "--web-browser-flag" multiple times.',
+        'Multiple flags can be passed by repeating "--web-browser-flag" multiple times.\n'
+        'If a flag has the same name as a Flutter default, the user value replaces the default.',
+  );
+
+  // Positive flag (defaults on); pass --no-web-browser-default-flags to opt out.
+  static const webBrowserDefaultFlags = FlagOptionDescriptor(
+    name: 'web-browser-default-flags',
+    defaultsTo: true,
+    verboseOnly: true,
+    help:
+        'Whether to pass Flutter\'s default browser launch flags (for example "--bwsi" and '
+        '"--disable-extensions"). Essential flags such as "--user-data-dir" and '
+        '"--remote-debugging-port" are always applied. Use "--no-web-browser-default-flags" '
+        'with "--web-browser-flag" to supply your own flags without Flutter defaults.\n'
+        'Currently only Chrome supports this option.',
+  );
+
+  static const webBrowserOmitFlags = MultiOptionDescriptor(
+    name: 'web-browser-omit-flag',
+    valueHelp: '--bwsi',
+    verboseOnly: true,
+    splitCommas: false,
+    help:
+        'Omit a Flutter default browser launch flag by switch name.\n'
+        'For example, "--web-browser-omit-flag=--bwsi" keeps the other defaults, including '
+        'flags Flutter may add later. Multiple flags can be omitted by repeating '
+        '"--web-browser-omit-flag". Currently only Chrome supports this option.',
   );
 
   static const crossOriginIsolation = NullableFlagOptionDescriptor(
@@ -420,6 +446,8 @@ class WebServerOptionsBundle extends OptionBundle {
     WebOptions.webEnableExpressionEvaluation,
     WebOptions.webLaunchUrl,
     WebOptions.webBrowserFlags,
+    WebOptions.webBrowserDefaultFlags,
+    WebOptions.webBrowserOmitFlags,
     WebOptions.crossOriginIsolation,
     WebOptions.baseHref,
   ];
