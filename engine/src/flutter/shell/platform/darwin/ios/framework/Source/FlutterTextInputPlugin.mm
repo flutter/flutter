@@ -1457,9 +1457,14 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 
 #pragma mark - UIResponderStandardEditActions Overrides
 
+// The text changes made by these actions don't come from the keyboard, so the keyboard has to be
+// told about them. Otherwise its predictions and composing state keep using the old text.
+
 - (void)cut:(id)sender {
   [UIPasteboard generalPasteboard].string = [self textInRange:_selectedTextRange];
+  [self.inputDelegate textWillChange:self];
   [self replaceRange:_selectedTextRange withText:@""];
+  [self.inputDelegate textDidChange:self];
 }
 
 - (void)copy:(id)sender {
@@ -1469,12 +1474,16 @@ static BOOL IsSelectionRectBoundaryCloserToPoint(CGPoint point,
 - (void)paste:(id)sender {
   NSString* pasteboardString = [UIPasteboard generalPasteboard].string;
   if (pasteboardString != nil) {
+    [self.inputDelegate textWillChange:self];
     [self insertText:pasteboardString];
+    [self.inputDelegate textDidChange:self];
   }
 }
 
 - (void)delete:(id)sender {
+  [self.inputDelegate textWillChange:self];
   [self replaceRange:_selectedTextRange withText:@""];
+  [self.inputDelegate textDidChange:self];
 }
 
 - (void)selectAll:(id)sender {

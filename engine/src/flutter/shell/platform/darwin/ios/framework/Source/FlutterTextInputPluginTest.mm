@@ -804,6 +804,61 @@ class MockPlatformViewDelegate : public PlatformView::Delegate {
   XCTAssertEqualObjects(inputView.text, @"");
 }
 
+// Performs an edit menu action on the selected text "hello", and verifies that the
+// input delegate is notified before and after the text changes to `expectedText`.
+- (void)verifyInputDelegateIsNotifiedOfTextChangeTo:(NSString*)expectedText
+                                           byAction:(void (^)(FlutterTextInputView*))action {
+  NSDictionary* config = self.mutableTemplateCopy;
+  [self setClientId:123 configuration:config];
+  NSArray<FlutterTextInputView*>* inputFields = self.installedInputViews;
+  FlutterTextInputView* inputView = inputFields[0];
+  [inputView setTextInputState:@{
+    @"text" : @"hello",
+    @"selectionBase" : @0,
+    @"selectionExtent" : @5,
+  }];
+
+  __block NSString* textBeforeChange = nil;
+  __block NSString* textAfterChange = nil;
+  id inputDelegate = OCMStrictProtocolMock(@protocol(UITextInputDelegate));
+  [inputDelegate setExpectationOrderMatters:YES];
+  OCMExpect([inputDelegate textWillChange:inputView]).andDo(^(NSInvocation* invocation) {
+    textBeforeChange = [inputView.text copy];
+  });
+  OCMExpect([inputDelegate textDidChange:inputView]).andDo(^(NSInvocation* invocation) {
+    textAfterChange = [inputView.text copy];
+  });
+  inputView.inputDelegate = inputDelegate;
+
+  action(inputView);
+
+  OCMVerifyAll(inputDelegate);
+  XCTAssertEqualObjects(textBeforeChange, @"hello");
+  XCTAssertEqualObjects(textAfterChange, expectedText);
+}
+
+- (void)testCutNotifiesInputDelegateOfTextChange {
+  [self verifyInputDelegateIsNotifiedOfTextChangeTo:@""
+                                           byAction:^(FlutterTextInputView* inputView) {
+                                             [inputView cut:nil];
+                                           }];
+}
+
+- (void)testDeleteNotifiesInputDelegateOfTextChange {
+  [self verifyInputDelegateIsNotifiedOfTextChangeTo:@""
+                                           byAction:^(FlutterTextInputView* inputView) {
+                                             [inputView delete:nil];
+                                           }];
+}
+
+- (void)testPasteNotifiesInputDelegateOfTextChange {
+  UIPasteboard.generalPasteboard.string = @"world";
+  [self verifyInputDelegateIsNotifiedOfTextChangeTo:@"world"
+                                           byAction:^(FlutterTextInputView* inputView) {
+                                             [inputView paste:nil];
+                                           }];
+}
+
 - (void)testNoZombies {
   // Regression test for https://github.com/flutter/flutter/issues/62501.
   FlutterSecureTextInputView* passwordView =
