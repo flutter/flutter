@@ -188,7 +188,7 @@ SKWASM_EXPORT void canvas_clipRect(flutter::DisplayListBuilder* canvas,
                                    const flutter::DlRect* rect,
                                    flutter::DlClipOp op,
                                    bool antialias) {
-  canvas->ClipRect(*rect, op);
+  canvas->ClipRect(*rect, op, antialias);
 }
 
 SKWASM_EXPORT void canvas_clipRRect(flutter::DisplayListBuilder* canvas,
