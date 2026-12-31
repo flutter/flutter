@@ -125,6 +125,12 @@ void FilterContents::SetInputs(FilterInput::Vector inputs) {
   inputs_ = std::move(inputs);
 }
 
+bool FilterContents::HasBackdropInput() const {
+  return std::any_of(
+      inputs_.begin(), inputs_.end(),
+      [](const FilterInput::Ref& input) { return input->IsBackdrop(); });
+}
+
 void FilterContents::SetEffectTransform(const Matrix& effect_transform) {
   effect_transform_ = effect_transform;
 

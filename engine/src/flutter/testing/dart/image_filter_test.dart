@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -379,6 +380,66 @@ void main() async {
       ..imageFilter = compOrder2;
     bytes = await getBytesForColorPaint(paint);
     expect(bytes[0], 0xFF020202);
+  });
+
+  group('ImageFilter.blur over a color filter', () {
+    final ImageFilter blur = makeBlur(6, 6, TileMode.clamp);
+    const ImageFilter colorFilter = ColorFilter.matrix(grayscaleColorMatrix);
+
+    Future<Uint8List> getAlpha(Scene scene) async {
+      final Image image = await scene.toImage(100, 100);
+      final ByteData bytes = (await image.toByteData())!;
+      image.dispose();
+      scene.dispose();
+      return Uint8List.fromList(<int>[
+        for (var i = 3; i < bytes.lengthInBytes; i += 4) bytes.getUint8(i),
+      ]);
+    }
+
+    Picture drawGreen() {
+      final recorder = PictureRecorder();
+      Canvas(recorder).drawRect(const Rect.fromLTWH(0, 0, 100, 100), Paint()..color = green);
+      return recorder.endRecording();
+    }
+
+    // A layer that is as large as the screen must not look different once it
+    // moves.
+    test('keeps the edges of a layer', () async {
+      Future<int> getAlphaAtTheEdge(int offset) async {
+        final builder = SceneBuilder()
+          ..pushOffset(offset.toDouble(), 0)
+          ..pushImageFilter(ImageFilter.compose(outer: blur, inner: colorFilter))
+          ..addPicture(Offset.zero, drawGreen())
+          ..pop()
+          ..pop();
+        final Uint8List alpha = await getAlpha(builder.build());
+        return alpha[50 * 100 + offset];
+      }
+
+      expect(await getAlphaAtTheEdge(1), closeTo(await getAlphaAtTheEdge(0), 5));
+    });
+
+    // The backdrop only ends where the screen ends, so there is no edge that
+    // could be soft.
+    test('fills a backdrop', () async {
+      for (final scale in <double>[1.0, 0.999, 0.997, 0.993, 0.9]) {
+        final builder = SceneBuilder()
+          ..addPicture(Offset.zero, drawGreen())
+          ..pushBackdropFilter(
+            ImageFilter.compose(
+              outer: blur,
+              inner: ImageFilter.compose(
+                outer: colorFilter,
+                inner: makeScale(scale, scale, 50, 50),
+              ),
+            ),
+            blendMode: BlendMode.src,
+          )
+          ..pop();
+        final Uint8List alpha = await getAlpha(builder.build());
+        expect(alpha.reduce(math.min), 255, reason: 'scale: $scale');
+      }
+    });
   });
 
   test('Composite ImageFilter toString', () {
