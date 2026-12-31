@@ -72,6 +72,9 @@ user_pref("dom.disable_open_during_load", false);
 user_pref("dom.max_script_run_time", 0);
 user_pref("trailhead.firstrun.branches", "nofirstrun-empty");
 user_pref("browser.aboutwelcome.enabled", false);
+// Disable automatic updates in the temporary profile so macOS runs stay on the
+// pinned version without mutating the signed Firefox.app bundle.
+user_pref("app.update.auto", false);
 // Ensure WebGL is enabled, using the hardware GPU when available and allowing
 // fallback to software rendering when no GPU is present.
 user_pref("webgl.force-enabled", true);
@@ -98,22 +101,26 @@ user_pref("security.sandbox.content.level", 0);
         File(path.join(temporaryProfileDirectory.path, 'prefs.js')).writeAsStringSync(profile);
 
         // Policies
+        // On macOS, mutating inside the signed Firefox.app bundle triggers EPERM
+        // under macOS App Management and Firefox ignores Contents/MacOS/distribution;
+        // auto-updates are disabled via prefs.js above instead.
+        if (!Platform.isMacOS) {
+          final executable = File(installation.executable);
+          // The FIREFOX_EXECUTABLE path points to a symlink to the downloaded CIPD package. So we
+          // need to create the policies file in the same directory as the actual executable.
+          final resolved = File(executable.resolveSymbolicLinksSync());
 
-        final executable = File(installation.executable);
-        // The FIREFOX_EXECUTABLE path points to a symlink to the downloaded CIPD package. So we
-        // need to create the policies file in the same directory as the actual executable.
-        final resolved = File(executable.resolveSymbolicLinksSync());
-
-        final policiesDir = Directory(path.join(resolved.parent.absolute.path, 'distribution'));
-        policiesDir.createSync(recursive: true);
-        final policiesFile = File(path.join(policiesDir.path, 'policies.json'));
-        policiesFile.writeAsStringSync('''
+          final policiesDir = Directory(path.join(resolved.parent.absolute.path, 'distribution'));
+          policiesDir.createSync(recursive: true);
+          final policiesFile = File(path.join(policiesDir.path, 'policies.json'));
+          policiesFile.writeAsStringSync('''
 {
   "policies": {
     "DisableAppUpdate": true
   }
 }
 ''');
+        }
 
         final args = <String>[
           url.toString(),
