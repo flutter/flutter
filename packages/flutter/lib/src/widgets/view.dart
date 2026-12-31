@@ -242,6 +242,16 @@ class _ViewState extends State<View> with WidgetsBindingObserver {
   final FocusTraversalPolicy _policy = ReadingOrderTraversalPolicy();
   bool _viewHasFocus = false;
 
+  /// Whether this view asked the platform for focus and has not received a
+  /// [ViewFocusEvent] since.
+  ///
+  /// Some platforms, such as the web, answer the request with a
+  /// [ViewFocusEvent] for this view, either from inside the request or later,
+  /// for example once a page that loaded in the background gets focus. That
+  /// event reports a focus change that the framework already made, so it must
+  /// not move the focus again.
+  bool _viewFocusRequested = false;
+
   @override
   void initState() {
     super.initState();
@@ -262,7 +272,9 @@ class _ViewState extends State<View> with WidgetsBindingObserver {
       return;
     }
     // Scope has gained focus, and it doesn't match the view focus, so inform
-    // the view so it knows to change its focus.
+    // the view so it knows to change its focus. Set the flag first: the web
+    // engine answers from inside requestViewFocusChange.
+    _viewFocusRequested = true;
     WidgetsBinding.instance.platformDispatcher.requestViewFocusChange(
       direction: ViewFocusDirection.forward,
       state: ViewFocusState.focused,
@@ -272,6 +284,8 @@ class _ViewState extends State<View> with WidgetsBindingObserver {
 
   @override
   void didChangeViewFocus(ViewFocusEvent event) {
+    final bool viewFocusRequested = _viewFocusRequested;
+    _viewFocusRequested = false;
     _viewHasFocus = switch (event.state) {
       ViewFocusState.focused => event.viewId == widget.view.viewId,
       ViewFocusState.unfocused => false,
@@ -282,6 +296,14 @@ class _ViewState extends State<View> with WidgetsBindingObserver {
     FocusNode nextFocus;
     switch (event.state) {
       case ViewFocusState.focused:
+        if (viewFocusRequested && _scopeNode.hasFocus) {
+          // The platform focused this view because the framework asked it to
+          // after focus moved into this view, so keep that focus. Running the
+          // traversal policy here would move it, and could read the geometry
+          // of focus nodes that are not laid out yet, such as at startup.
+          // See https://github.com/flutter/flutter/issues/187939.
+          return;
+        }
         switch (event.direction) {
           case ViewFocusDirection.forward:
             nextFocus = _policy.findFirstFocus(_scopeNode, ignoreCurrentFocus: true) ?? _scopeNode;
