@@ -5,8 +5,10 @@
 #ifndef FLUTTER_IMPELLER_RENDERER_PIPELINE_LIBRARY_H_
 #define FLUTTER_IMPELLER_RENDERER_PIPELINE_LIBRARY_H_
 
+#include <functional>
 #include <optional>
 #include <unordered_map>
+#include <vector>
 
 #include "compute_pipeline_descriptor.h"
 #include "impeller/base/thread.h"
@@ -128,6 +130,33 @@ class PipelineLibrary : public std::enable_shared_from_this<PipelineLibrary> {
   ///
   virtual void PerformEagerly(const PipelineDescriptor& descriptor);
 
+  /// Receives a pipeline once it is built, or null if it failed to build.
+  using PipelineCompletion =
+      std::function<void(std::shared_ptr<Pipeline<PipelineDescriptor>>)>;
+
+  //----------------------------------------------------------------------------
+  /// @brief      Calls [completion] with the pipeline of [future] once it is
+  ///             built, without waiting for it. If the pipeline is already
+  ///             built this happens before returning. Otherwise it happens on
+  ///             the thread that finishes building the pipeline.
+  ///
+  ///             The completion is dropped if the library is collected first.
+  ///
+  /// @param[in]  future      A future returned by `GetPipeline` on this
+  ///                         library.
+  /// @param[in]  completion  The callback.
+  ///
+  void AddPipelineCompletion(const PipelineFuture<PipelineDescriptor>& future,
+                             PipelineCompletion completion);
+
+  //----------------------------------------------------------------------------
+  /// @brief      Runs the completions of the pipeline for the descriptor.
+  ///             Backends call this after fulfilling the pipeline's promise.
+  ///
+  /// @param[in]  descriptor  The descriptor of the pipeline.
+  ///
+  void DidCompletePipeline(const PipelineDescriptor& descriptor);
+
  protected:
   PipelineLibrary();
 
@@ -135,6 +164,19 @@ class PipelineLibrary : public std::enable_shared_from_this<PipelineLibrary> {
   PipelineLibrary(const PipelineLibrary&) = delete;
 
   PipelineLibrary& operator=(const PipelineLibrary&) = delete;
+
+  struct PendingCompletion {
+    std::shared_future<std::shared_ptr<Pipeline<PipelineDescriptor>>> future;
+    PipelineCompletion completion;
+  };
+
+  Mutex completions_mutex_;
+  std::unordered_map<PipelineDescriptor,
+                     std::vector<PendingCompletion>,
+                     ComparableHash<PipelineDescriptor>,
+                     ComparableEqual<PipelineDescriptor>>
+      pending_completions_ IPLR_GUARDED_BY(completions_mutex_);
+
 #if FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_DEBUG || \
     FLUTTER_RUNTIME_MODE == FLUTTER_RUNTIME_MODE_PROFILE
   mutable RWMutex pipeline_usage_mutex_;

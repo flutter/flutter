@@ -3,6 +3,8 @@
 // found in the LICENSE file.
 
 #include <atomic>
+#include <chrono>
+#include <future>
 #include <string>
 #include <thread>
 
@@ -1917,6 +1919,57 @@ TEST_P(RendererTest, CompletionFenceSignalsOnceTheGpuIsDone) {
   EXPECT_TRUE(fence->Wait(std::chrono::seconds(10)));
   // A signaled fence stays signaled.
   EXPECT_TRUE(fence->Wait(std::chrono::nanoseconds(0)));
+}
+
+// Every backend tells the library when it finishes a pipeline, so a caller
+// can be told without waiting on the future.
+TEST_P(RendererTest, PipelineCompletionRunsWithoutWaitingOnTheFuture) {
+  using VS = BoxFadeVertexShader;
+  using FS = BoxFadeFragmentShader;
+  auto context = GetContext();
+  ASSERT_TRUE(context);
+  auto desc = PipelineBuilder<VS, FS>::MakeDefaultPipelineDescriptor(*context);
+  ASSERT_TRUE(desc.has_value());
+  ASSERT_TRUE(InitializePipelineDescriptorForRendering(*desc));
+  // A state no other test asks for, so that this is what builds it.
+  desc->SetCullMode(CullMode::kFrontFace);
+  desc->SetWindingOrder(WindingOrder::kCounterClockwise);
+  desc->SetPrimitiveType(PrimitiveType::kTriangleStrip);
+  std::shared_ptr<PipelineLibrary> library = context->GetPipelineLibrary();
+  ASSERT_FALSE(library->HasPipeline(*desc));
+
+  PipelineFuture<PipelineDescriptor> future =
+      library->GetPipeline(*desc, /*async=*/true);
+  auto completed = std::make_shared<
+      std::promise<std::shared_ptr<Pipeline<PipelineDescriptor>>>>();
+  auto completions = std::make_shared<std::atomic<int>>(0);
+  library->AddPipelineCompletion(
+      future, [completed, completions](
+                  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline) {
+        if (completions->fetch_add(1) == 0) {
+          completed->set_value(std::move(pipeline));
+        }
+      });
+
+  std::future<std::shared_ptr<Pipeline<PipelineDescriptor>>> result =
+      completed->get_future();
+  ASSERT_EQ(result.wait_for(std::chrono::seconds(30)),
+            std::future_status::ready);
+  std::shared_ptr<Pipeline<PipelineDescriptor>> pipeline = result.get();
+  ASSERT_TRUE(pipeline);
+  EXPECT_TRUE(pipeline->IsValid());
+  EXPECT_EQ(pipeline, future.Get());
+  EXPECT_EQ(completions->load(), 1);
+
+  // The pipeline is built now, so a second completion runs at once.
+  bool completed_again = false;
+  library->AddPipelineCompletion(
+      library->GetPipeline(*desc, /*async=*/true),
+      [&](const std::shared_ptr<Pipeline<PipelineDescriptor>>& again) {
+        completed_again = true;
+        EXPECT_EQ(again, pipeline);
+      });
+  EXPECT_TRUE(completed_again);
 }
 
 }  // namespace testing

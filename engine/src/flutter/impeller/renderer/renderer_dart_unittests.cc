@@ -5,15 +5,19 @@
 #define FML_USED_ON_EMBEDDER
 
 #include <array>
+#include <chrono>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "flutter/common/settings.h"
 #include "flutter/common/task_runners.h"
 #include "flutter/fml/message_loop.h"
 #include "flutter/fml/synchronization/count_down_latch.h"
+#include "flutter/fml/time/time_point.h"
 #include "flutter/lib/gpu/context.h"
 #include "flutter/lib/gpu/shader_library.h"
 #include "flutter/lib/gpu/texture.h"
@@ -24,6 +28,7 @@
 #include "flutter/testing/test_dart_native_resolver.h"
 #include "flutter/testing/testing.h"
 #include "fml/memory/ref_ptr.h"
+#include "impeller/base/validation.h"
 #include "impeller/core/device_buffer_descriptor.h"
 #include "impeller/fixtures/texture.frag.h"
 #include "impeller/fixtures/texture.vert.h"
@@ -117,6 +122,14 @@ class RendererDartTest : public PlaygroundTest,
       AddNativeCallback("ExpectTextureColor",
                         CREATE_NATIVE_ENTRY(expect_texture_color));
     }
+    {
+      auto preparation_finished = [this](Dart_NativeArguments args) {
+        preparation_succeeded_ = tonic::DartConverter<bool>::FromDart(
+            Dart_GetNativeArgument(args, 0));
+      };
+      AddNativeCallback("PreparationFinished",
+                        CREATE_NATIVE_ENTRY(preparation_finished));
+    }
   }
 
   ~RendererDartTest() override {
@@ -207,6 +220,22 @@ class RendererDartTest : public PlaygroundTest,
         });
     RunQueuedTasks();
     return success;
+  }
+
+  /// @brief  Waits for the pipeline `prepareMismatchedPipeline` prepared, which
+  ///         the backend may build on a thread of its own. Returns whether it
+  ///         was built, or nothing if it took too long.
+  std::optional<bool> WaitForPreparation() {
+    const fml::TimePoint deadline =
+        fml::TimePoint::Now() + fml::TimeDelta::FromSeconds(30);
+    while (!preparation_succeeded_.has_value() &&
+           fml::TimePoint::Now() < deadline) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      if (!RunDartFunction("pollMismatchedPipeline")) {
+        break;
+      }
+    }
+    return preparation_succeeded_;
   }
 
   /// @brief  Reads back every texture the Dart test passed to
@@ -397,6 +426,8 @@ class RendererDartTest : public PlaygroundTest,
     std::array<int, 4> color = {};
   };
   std::vector<ExpectedTextureColor> expected_texture_colors_;
+
+  std::optional<bool> preparation_succeeded_;
 };
 
 INSTANTIATE_PLAYGROUND_SUITE(RendererDartTest);
@@ -450,6 +481,22 @@ TEST_P(RendererDartTest, CanDrawWithVertexFormats) {
   } else {
     EXPECT_GE(drawn, 16u);
   }
+}
+
+TEST_P(RendererDartTest, PreparedPipelineReportsFailure) {
+  // The backend logs why it could not build the pipeline.
+  ScopedValidationDisable disable_validation;
+
+  ASSERT_TRUE(RunDartFunction("prepareMismatchedPipeline"));
+  const std::optional<bool> succeeded = WaitForPreparation();
+  ASSERT_TRUE(succeeded.has_value());
+
+  // Vulkan drivers are free to build a mismatched pipeline anyway.
+  if (GetBackend() == PlaygroundBackend::kVulkan && succeeded.value()) {
+    return;
+  }
+  EXPECT_FALSE(succeeded.value());
+  EXPECT_TRUE(RunDartFunction("mismatchedPipelineReportsFailure"));
 }
 
 }  // namespace testing
