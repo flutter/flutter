@@ -418,6 +418,94 @@ class MockPlatformViewDelegate : public PlatformView::Delegate {
   XCTAssertEqual(inputView.keyboardType, UIKeyboardTypeASCIICapable);
 }
 
+- (FlutterTextInputView*)inputViewWithInputType:(NSDictionary*)inputType
+                                    inputAction:(NSString*)inputAction
+                                   autofillHint:(NSString*)autofillHint {
+  NSMutableDictionary* config = self.mutableTemplateCopy;
+  config[@"inputType"] = inputType;
+  config[@"inputAction"] = inputAction;
+  if (autofillHint) {
+    config[@"autofill"] = @{
+      @"uniqueIdentifier" : @"field1",
+      @"hints" : @[ autofillHint ],
+      @"editingValue" : @{@"text" : @""},
+    };
+  }
+  FlutterTextInputView* inputView = [[FlutterTextInputView alloc] initWithOwner:textInputPlugin];
+  [inputView configureWithDictionary:config];
+  return inputView;
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/104604.
+- (void)testCreditCardNumberPadReportsDefaultReturnKeyOnPhone {
+  id deviceMock = OCMPartialMock([UIDevice currentDevice]);
+  [self addTeardownBlock:^{
+    [deviceMock stopMocking];
+  }];
+  OCMStub([deviceMock userInterfaceIdiom]).andReturn(UIUserInterfaceIdiomPhone);
+
+  NSArray<NSDictionary*>* padInputTypes = @[
+    @{@"name" : @"TextInputType.number"},
+    @{@"name" : @"TextInputType.number", @"decimal" : @YES},
+    @{@"name" : @"TextInputType.phone"},
+  ];
+  for (NSDictionary* inputType in padInputTypes) {
+    FlutterTextInputView* inputView = [self inputViewWithInputType:inputType
+                                                       inputAction:@"TextInputAction.done"
+                                                      autofillHint:@"creditCardNumber"];
+    XCTAssertEqual(inputView.returnKeyType, UIReturnKeyDefault, @"%@", inputType);
+  }
+}
+
+- (void)testCreditCardNumberPadPerformsConfiguredInputAction {
+  id deviceMock = OCMPartialMock([UIDevice currentDevice]);
+  [self addTeardownBlock:^{
+    [deviceMock stopMocking];
+  }];
+  OCMStub([deviceMock userInterfaceIdiom]).andReturn(UIUserInterfaceIdiomPhone);
+
+  FlutterTextInputView* inputView =
+      [self inputViewWithInputType:@{@"name" : @"TextInputType.number"}
+                       inputAction:@"TextInputAction.next"
+                      autofillHint:@"creditCardNumber"];
+
+  XCTAssertFalse([inputView shouldChangeTextInRange:inputView.selectedTextRange
+                                    replacementText:@"\n"]);
+  OCMVerify([engine flutterTextInputView:inputView
+                           performAction:FlutterTextInputActionNext
+                              withClient:0]);
+}
+
+- (void)testReturnKeyIsUnchangedOutsideCreditCardNumberPadOnPhone {
+  id deviceMock = OCMPartialMock([UIDevice currentDevice]);
+  [self addTeardownBlock:^{
+    [deviceMock stopMocking];
+  }];
+  __block UIUserInterfaceIdiom idiom = UIUserInterfaceIdiomPhone;
+  OCMStub([deviceMock userInterfaceIdiom]).andDo(^(NSInvocation* invocation) {
+    [invocation setReturnValue:&idiom];
+  });
+
+  NSDictionary* numberType = @{@"name" : @"TextInputType.number"};
+  FlutterTextInputView* noHint = [self inputViewWithInputType:numberType
+                                                  inputAction:@"TextInputAction.done"
+                                                 autofillHint:nil];
+  XCTAssertEqual(noHint.returnKeyType, UIReturnKeyDone);
+
+  FlutterTextInputView* textKeyboard =
+      [self inputViewWithInputType:@{@"name" : @"TextInputType.text"}
+                       inputAction:@"TextInputAction.done"
+                      autofillHint:@"creditCardNumber"];
+  XCTAssertEqual(textKeyboard.returnKeyType, UIReturnKeyDone);
+
+  // The iPad keyboard for these fields has a visible return key.
+  idiom = UIUserInterfaceIdiomPad;
+  FlutterTextInputView* pad = [self inputViewWithInputType:numberType
+                                               inputAction:@"TextInputAction.done"
+                                              autofillHint:@"creditCardNumber"];
+  XCTAssertEqual(pad.returnKeyType, UIReturnKeyDone);
+}
+
 - (void)testSettingKeyboardTypeNoneDisablesSystemKeyboard {
   NSDictionary* config = self.mutableTemplateCopy;
   [config setValue:@{@"name" : @"TextInputType.none"} forKey:@"inputType"];
