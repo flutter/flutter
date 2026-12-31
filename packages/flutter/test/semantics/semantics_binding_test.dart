@@ -2,6 +2,7 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -98,6 +99,91 @@ void main() {
       ),
       areCreateAndDispose,
     );
+  });
+
+  testWidgets('Errors thrown by semantics action handlers are reported to FlutterError.onError', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    final errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+    try {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            label: 'target',
+            onTap: () => throw StateError('tap failed'),
+            child: const SizedBox(width: 10, height: 10),
+          ),
+        ),
+      );
+      final int nodeId = tester.semantics.find(find.bySemanticsLabel('target')).id;
+
+      FlutterError.onError = errors.add;
+      tester.platformDispatcher.onSemanticsActionEvent!(
+        SemanticsActionEvent(type: SemanticsAction.tap, viewId: tester.view.viewId, nodeId: nodeId),
+      );
+      FlutterError.onError = oldHandler;
+
+      expect(errors, hasLength(1));
+      expect(errors.single.exception, isStateError);
+      expect((errors.single.exception as StateError).message, 'tap failed');
+      expect(errors.single.library, 'semantics library');
+      expect(errors.single.context.toString(), contains('while performing a semantics action'));
+      final String information = errors.single.informationCollector!().join('\n');
+      expect(information, contains('tap'));
+      expect(information, contains('node id: $nodeId'));
+    } finally {
+      FlutterError.onError = oldHandler;
+      handle.dispose();
+    }
+  });
+
+  testWidgets('A throwing semantics action listener does not prevent the action', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    final errors = <FlutterErrorDetails>[];
+    final FlutterExceptionHandler? oldHandler = FlutterError.onError;
+    void throwingListener(SemanticsActionEvent event) => throw StateError('listener failed');
+    var tapped = false;
+    try {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Semantics(
+            label: 'target',
+            onTap: () => tapped = true,
+            child: const SizedBox(width: 10, height: 10),
+          ),
+        ),
+      );
+      tester.binding.addSemanticsActionListener(throwingListener);
+
+      FlutterError.onError = errors.add;
+      tester.platformDispatcher.onSemanticsActionEvent!(
+        SemanticsActionEvent(
+          type: SemanticsAction.tap,
+          viewId: tester.view.viewId,
+          nodeId: tester.semantics.find(find.bySemanticsLabel('target')).id,
+        ),
+      );
+      FlutterError.onError = oldHandler;
+
+      expect(tapped, isTrue);
+      expect(errors, hasLength(1));
+      expect((errors.single.exception as StateError).message, 'listener failed');
+      expect(errors.single.library, 'semantics library');
+      expect(
+        errors.single.context.toString(),
+        contains('while dispatching a semantics action to a listener'),
+      );
+    } finally {
+      FlutterError.onError = oldHandler;
+      tester.binding.removeSemanticsActionListener(throwingListener);
+      handle.dispose();
+    }
   });
 
   testWidgets('getRectOfSemanticsNodeInViewCoordinates asserts for unknown views and nodes', (
