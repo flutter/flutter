@@ -2223,4 +2223,91 @@ void main() {
       },
     );
   }
+
+  testWidgets(
+    'ListWheelScrollView lays out siblings dirtied by newly spawned children before flushSemantics',
+    (WidgetTester tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+
+      final relayoutNotifier = ChangeNotifier();
+      addTearDown(relayoutNotifier.dispose);
+      final controller = FixedExtentScrollController();
+      addTearDown(controller.dispose);
+      var notified = false;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: SizedBox(
+              width: 200.0,
+              height: 100.0,
+              child: ListWheelScrollView.useDelegate(
+                controller: controller,
+                itemExtent: 50.0,
+                childDelegate: ListWheelChildBuilderDelegate(
+                  childCount: 10,
+                  builder: (BuildContext context, int index) {
+                    if (index == 0) {
+                      return CustomSingleChildLayout(
+                        delegate: _TestRelayoutSingleChildLayoutDelegate(relayoutNotifier),
+                        child: const Text('Item 0'),
+                      );
+                    }
+                    if (index == 2) {
+                      return _NotifyOnInitState(
+                        onInit: () {
+                          notified = true;
+                          relayoutNotifier.notifyListeners();
+                        },
+                        child: const Text('Item 2'),
+                      );
+                    }
+                    return Text('Item $index');
+                  },
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(notified, isFalse);
+
+      // Scroll so index 2 is spawned during layout while index 0 remains active
+      // and gets dirtied by index 2's initState callback.
+      controller.jumpTo(30.0);
+      await tester.pump();
+      expect(notified, isTrue);
+      expect(tester.takeException(), isNull);
+      handle.dispose();
+    },
+  );
+}
+
+class _NotifyOnInitState extends StatefulWidget {
+  const _NotifyOnInitState({required this.onInit, required this.child});
+
+  final VoidCallback onInit;
+  final Widget child;
+
+  @override
+  State<_NotifyOnInitState> createState() => _NotifyOnInitStateState();
+}
+
+class _NotifyOnInitStateState extends State<_NotifyOnInitState> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+class _TestRelayoutSingleChildLayoutDelegate extends SingleChildLayoutDelegate {
+  _TestRelayoutSingleChildLayoutDelegate(Listenable relayout) : super(relayout: relayout);
+
+  @override
+  bool shouldRelayout(_TestRelayoutSingleChildLayoutDelegate oldDelegate) => false;
 }

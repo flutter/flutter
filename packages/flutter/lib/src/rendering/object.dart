@@ -2992,7 +2992,10 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// dependent on your child's layout information. Passing true for
   /// parentUsesSize ensures that this render object will undergo layout if the
   /// child undergoes layout. Otherwise, the child can change its layout
-  /// information without informing this render object.
+  /// information without informing this render object. If a subclass
+  /// intentionally skips laying out a child (for example, a kept-alive child or
+  /// an offstage overlay entry), it must also omit that child from
+  /// [visitChildrenForSemantics].
   ///
   /// Some special [RenderObject] subclasses (such as the one used by
   /// [OverlayPortal.overlayChildLayoutBuilder]) call [applyPaintTransform] in
@@ -3921,6 +3924,13 @@ abstract class RenderObject with DiagnosticableTreeMixin implements HitTestTarge
   /// The implementation has to return the children in paint order skipping all
   /// children that are not semantically relevant (e.g. because they are
   /// invisible).
+  ///
+  /// Every child passed to [visitor] must have up-to-date layout information
+  /// (in debug builds, [debugNeedsLayout] must be `false`). Subclasses that
+  /// skip calling [layout] on a child during [performLayout] must track which
+  /// children were laid out and override this method to omit any skipped
+  /// children, rather than checking [debugNeedsLayout] (which always returns
+  /// `false` in release builds).
   ///
   /// The default implementation mirrors the behavior of
   /// [visitChildren] (which is supposed to walk all the children).
@@ -5714,6 +5724,9 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
   }
 
   static void debugCheckForParentData(RenderObject root) {
+    if (root._needsLayout) {
+      return;
+    }
     void debugCheckParentDataNotDirty(_RenderObjectSemantics semantics) {
       assert(!semantics.parentDataDirty);
       semantics._getNonBlockedChildren().forEach(debugCheckParentDataNotDirty);
@@ -5748,6 +5761,9 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     }
 
     renderObject.visitChildrenForSemantics((RenderObject child) {
+      if (child._needsLayout) {
+        return;
+      }
       final _RenderObjectSemantics childSemantics = child._semantics;
       if (childSemantics.isBlockingPreviousSibling) {
         _blocksPreviousSibling = true;
@@ -5942,14 +5958,46 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     }
   }
 
-  List<_RenderObjectSemantics> _getNonBlockedChildren() {
+  List<_RenderObjectSemantics> _getNonBlockedChildren({bool assertChildrenLaidOut = false}) {
     final result = <_RenderObjectSemantics>[];
+    RenderObject? debugFirstUnlaidOutChild;
     renderObject.visitChildrenForSemantics((RenderObject renderChild) {
+      if (renderChild._needsLayout) {
+        assert(() {
+          debugFirstUnlaidOutChild ??= renderChild;
+          return true;
+        }());
+        return;
+      }
       if (renderChild._semantics.isBlockingPreviousSibling) {
         result.clear();
+        assert(() {
+          debugFirstUnlaidOutChild = null;
+          return true;
+        }());
       }
       result.add(renderChild._semantics);
     });
+    assert(() {
+      if (assertChildrenLaidOut && debugFirstUnlaidOutChild != null) {
+        throw FlutterError.fromParts(<DiagnosticsNode>[
+          ErrorSummary('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
+          renderObject.describeForError(
+            'The parent RenderObject whose visitChildrenForSemantics visited the child was',
+          ),
+          debugFirstUnlaidOutChild!.describeForError(
+            'The child RenderObject that still needs layout was',
+          ),
+          ErrorDescription(
+            'Every child visited by visitChildrenForSemantics must have up-to-date layout '
+            'information before semantics are computed. If a RenderObject skips laying out '
+            'a child in performLayout, it must also omit that child in '
+            'visitChildrenForSemantics.',
+          ),
+        ]);
+      }
+      return true;
+    }());
     return result;
   }
 
@@ -6012,8 +6060,10 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
     } else {
       effectiveChildParentData = childParentData;
     }
-    for (final _RenderObjectSemantics childSemantics in _getNonBlockedChildren()) {
-      assert(!childSemantics.renderObject._needsLayout);
+    final List<_RenderObjectSemantics> nonBlockedChildren = _getNonBlockedChildren(
+      assertChildrenLaidOut: true,
+    );
+    for (final childSemantics in nonBlockedChildren) {
       childSemantics._didUpdateParentData(effectiveChildParentData);
       for (final _SemanticsFragment fragment in childSemantics.mergeUp) {
         if (hasChildConfigurationsDelegate && fragment.configToMergeUp != null) {
@@ -6067,7 +6117,7 @@ class _RenderObjectSemantics extends _SemanticsFragment with DiagnosticableTreeM
       mergeUp.clear();
       siblingMergeGroups.clear();
 
-      for (final _RenderObjectSemantics childSemantics in _getNonBlockedChildren()) {
+      for (final childSemantics in nonBlockedChildren) {
         assert(childParentData.explicitChildNodes);
         childSemantics._didUpdateParentData(childParentData);
         mergeUp.addAll(childSemantics.mergeUp);

@@ -42,8 +42,17 @@ class RenderSliverList extends RenderSliverMultiBoxAdaptor {
   /// the main axis.
   RenderSliverList({required super.childManager});
 
+  bool _markedNeedsLayoutDuringPerformLayout = false;
+
+  @override
+  void markNeedsLayout() {
+    _markedNeedsLayoutDuringPerformLayout = true;
+    super.markNeedsLayout();
+  }
+
   @override
   void performLayout() {
+    _markedNeedsLayoutDuringPerformLayout = false;
     final SliverConstraints constraints = this.constraints;
     childManager.didStartLayout();
     childManager.setDidUnderflow(false);
@@ -267,6 +276,9 @@ class RenderSliverList extends RenderSliverMultiBoxAdaptor {
         // we want to make sure we keep the last child around so we know the end scroll offset
         collectGarbage(leadingGarbage - 1, 0);
         assert(firstChild == lastChild);
+        if (_markedNeedsLayoutDuringPerformLayout) {
+          lastChild!.layout(childConstraints, parentUsesSize: true);
+        }
         final double extent = childScrollOffset(lastChild!)! + paintExtentOf(lastChild!);
         geometry = SliverGeometry(scrollExtent: extent, maxPaintExtent: extent);
         return;
@@ -296,6 +308,19 @@ class RenderSliverList extends RenderSliverMultiBoxAdaptor {
     collectGarbage(leadingGarbage, trailingGarbage);
 
     assert(debugAssertChildListIsNonEmptyAndContiguous());
+    // Re-run layout on active children if markNeedsLayout was called during
+    // performLayout (for example, when a layout callback during child insertion
+    // or garbage collection dirtied an already-laid-out sibling). Clean
+    // children return immediately in RenderObject.layout.
+    if (_markedNeedsLayoutDuringPerformLayout) {
+      double layoutOffset = childScrollOffset(firstChild!)!;
+      for (RenderBox? current = firstChild; current != null; current = childAfter(current)) {
+        current.layout(childConstraints, parentUsesSize: true);
+        (current.parentData! as SliverMultiBoxAdaptorParentData).layoutOffset = layoutOffset;
+        layoutOffset += paintExtentOf(current);
+      }
+      endScrollOffset = layoutOffset;
+    }
     final double estimatedMaxScrollOffset;
     if (reachedEnd) {
       estimatedMaxScrollOffset = endScrollOffset;

@@ -415,6 +415,9 @@ abstract class RenderSliverMultiBoxAdaptor extends RenderSliver
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (geometry?.scrollOffsetCorrection != null) {
+      return;
+    }
     super.visitChildren(visitor);
     // Do not visit children in [_keepAliveBucket].
   }

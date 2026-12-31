@@ -73,6 +73,9 @@ class RenderSliverFillViewport extends RenderSliverFixedExtentBoxAdaptor {
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (geometry?.scrollOffsetCorrection != null) {
+      return;
+    }
     if (allowImplicitScrolling) {
       super.visitChildrenForSemantics(visitor);
       return;

@@ -303,6 +303,96 @@ void main() {
 
     expect(overflowing.debugSemantics!.rect, const Rect.fromLTWH(0.0, 0.0, 100.0, 150.0));
   });
+
+  test('visitChildrenForSemantics throws descriptive FlutterError for never-laid-out child', () {
+    final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
+    final gate = RenderTestGate(child: child, layoutChild: false);
+
+    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
+        .ensureSemantics();
+    addTearDown(() {
+      TestRenderingFlutterBinding.instance.renderView.child = null;
+      TestRenderingFlutterBinding.instance.drawFrame();
+      handle.dispose();
+    });
+
+    expect(
+      () => layout(gate, phase: EnginePhase.flushSemantics),
+      throwsA(
+        isA<FlutterError>().having(
+          (FlutterError e) => e.message,
+          'message',
+          allOf(
+            contains('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
+            contains('RenderTestGate'),
+            contains('RenderTestLayoutSemanticsBoundary'),
+            contains('visitChildrenForSemantics'),
+          ),
+        ),
+      ),
+    );
+  });
+
+  test('layout-dirty BlockSemantics grandchild does not block earlier dirty sibling in isBlockingPreviousSibling', () {
+    final dirtySibling = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
+    final dirtyBlocker = RenderBlockSemanticsBoundary();
+    final gate = RenderTestGate(child: dirtyBlocker);
+    final parent = RenderTestSkipFirstChildMultiChildParent(
+      children: <RenderBox>[dirtySibling, gate],
+    )..explicitChildNode = true;
+
+    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
+        .ensureSemantics();
+    addTearDown(() {
+      TestRenderingFlutterBinding.instance.renderView.child = null;
+      TestRenderingFlutterBinding.instance.drawFrame();
+      handle.dispose();
+    });
+    layout(parent, phase: EnginePhase.flushSemantics);
+
+    parent.skipFirstChildLayout = true;
+    gate.layoutChild = false;
+    pumpFrame(phase: EnginePhase.flushSemantics);
+
+    dirtySibling.markNeedsLayout();
+    dirtyBlocker.markNeedsLayout();
+    gate.markNeedsSemanticsUpdate();
+    expect(
+      () => pumpFrame(phase: EnginePhase.flushSemantics),
+      throwsA(
+        isA<FlutterError>().having(
+          (FlutterError e) => e.message,
+          'message',
+          allOf(
+            contains('A RenderObject visited by visitChildrenForSemantics still needs layout.'),
+            contains('RenderTestSkipFirstChildMultiChildParent'),
+            contains('RenderTestLayoutSemanticsBoundary'),
+          ),
+        ),
+      ),
+    );
+  });
+
+  test('direct layout-dirty sibling behind a clean BlockSemantics sibling does not throw', () {
+    final child = RenderTestLayoutSemanticsBoundary()..isSemanticBoundary = true;
+    final blocker = RenderBlockSemanticsBoundary();
+    final parent = RenderTestSkipFirstChildMultiChildParent(children: <RenderBox>[child, blocker])
+      ..explicitChildNode = true;
+
+    final SemanticsHandle handle = TestRenderingFlutterBinding.instance.pipelineOwner
+        .ensureSemantics();
+    addTearDown(() {
+      TestRenderingFlutterBinding.instance.renderView.child = null;
+      TestRenderingFlutterBinding.instance.drawFrame();
+      handle.dispose();
+    });
+    layout(parent, phase: EnginePhase.flushSemantics);
+
+    parent.skipFirstChildLayout = true;
+    child.markNeedsLayout();
+    pumpFrame(phase: EnginePhase.flushSemantics);
+    expect(child.debugNeedsLayout, isTrue);
+  });
 }
 
 class RenderTestTransformParent extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
@@ -610,5 +700,51 @@ class RenderBlockSemanticsBoundary extends RenderBox {
     config.isBlockingSemanticsOfPreviouslyPaintedNodes = true;
     config.label = 'Test Node2';
     config.textDirection = TextDirection.ltr;
+  }
+}
+
+class RenderTestGate extends RenderBox with RenderObjectWithChildMixin<RenderBox> {
+  RenderTestGate({RenderBox? child, this._layoutChild = true}) {
+    this.child = child;
+  }
+
+  bool _layoutChild;
+  bool get layoutChild => _layoutChild;
+  set layoutChild(bool value) {
+    if (_layoutChild == value) {
+      return;
+    }
+    _layoutChild = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void performLayout() {
+    size = constraints.biggest;
+    final RenderBox? child = this.child;
+    if (layoutChild && child != null) {
+      child.layout(BoxConstraints.loose(constraints.biggest), parentUsesSize: true);
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {}
+}
+
+class RenderTestSkipFirstChildMultiChildParent extends RenderTestMultiChildParent {
+  RenderTestSkipFirstChildMultiChildParent({super.children});
+
+  bool skipFirstChildLayout = false;
+
+  @override
+  void performLayout() {
+    RenderBox? child = firstChild;
+    while (child != null) {
+      if (!skipFirstChildLayout || child != firstChild) {
+        child.layout(constraints.loosen(), parentUsesSize: true);
+      }
+      child = childAfter(child);
+    }
+    size = constraints.biggest;
   }
 }

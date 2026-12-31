@@ -1397,6 +1397,16 @@ abstract class RenderSliver extends RenderObject {
   Rect get semanticBounds => paintBounds;
 
   @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    // A sliver that returned early with a scrollOffsetCorrection did not finish
+    // laying out its children, so they must not be visited for semantics.
+    if (geometry?.scrollOffsetCorrection != null) {
+      return;
+    }
+    super.visitChildrenForSemantics(visitor);
+  }
+
+  @override
   Rect get paintBounds {
     switch (constraints.axis) {
       case Axis.horizontal:
