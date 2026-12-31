@@ -16,8 +16,18 @@ Example invocation:
 ./run_tests.py --variant="host_debug_unopt_arm64" --type="impeller-golden"
 ```
 
-Currently these tests are only supported on macOS and only test the Metal
-backend to Impeller.
+Currently these tests are supported on macOS, where they test the Metal, OpenGL
+ES, and Vulkan backends to Impeller, and on Windows, where they test the
+experimental Direct3D 11 backend. For example, on Windows:
+
+```sh
+cd out/host_debug_unopt
+impeller_golden_tests.exe --working_dir=C:\goldens ^
+    --gtest_filter="Play/AiksTest.CanRenderColoredRect/D3D11"
+```
+
+The Direct3D 11 playground tests in `impeller_unittests` are skipped unless
+`--enable_d3d11_playground` is passed.
 
 ## Adding tests
 

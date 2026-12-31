@@ -27,6 +27,7 @@ struct CompilerBackend {
     kGLSL,
     kGLSLVulkan,
     kSkSL,
+    kHLSL,
   };
 
   explicit CompilerBackend(MSLCompiler compiler);
