@@ -3,6 +3,7 @@
 // found in the LICENSE file.
 
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
@@ -271,6 +272,205 @@ void main() async {
 
     filter = makeBlur(1.9, 2.1, TileMode.repeated);
     expect(filter.toString(), 'ImageFilter.blur(1.9, 2.1, repeated)');
+  });
+
+  group('The strength of a blur', () {
+    // A picture of 10x10 squares, each with a size of [squareSize] pixels.
+    Image drawSquares(int squareSize) {
+      final recorder = PictureRecorder();
+      final canvas = Canvas(recorder);
+      final double size = squareSize.toDouble();
+      for (var x = 0; x < 10; x++) {
+        for (var y = 0; y < 10; y++) {
+          canvas.drawRect(
+            Rect.fromLTWH(x * size, y * size, size, size),
+            Paint()
+              ..isAntiAlias = false
+              ..color = (x * 3 + y * 5) % 4 < 2 ? red : green,
+          );
+        }
+      }
+      return recorder.endRecording().toImageSync(10 * squareSize, 10 * squareSize);
+    }
+
+    Future<Uint8List> render(void Function(Canvas canvas) draw) async {
+      final recorder = PictureRecorder();
+      draw(Canvas(recorder));
+      final Image image = await recorder.endRecording().toImage(200, 200);
+      final ByteData bytes = (await image.toByteData())!;
+      image.dispose();
+      return bytes.buffer.asUint8List();
+    }
+
+    int getMaxDifference(Uint8List a, Uint8List b) {
+      var result = 0;
+      for (var i = 0; i < a.length; i++) {
+        result = math.max(result, (a[i] - b[i]).abs());
+      }
+      return result;
+    }
+
+    test('does not depend on the size of the image', () async {
+      for (final (int squareSize, Rect destination) in const <(int, Rect)>[
+        (10, Rect.fromLTWH(50, 50, 100, 100)),
+        // Only a part of it is visible.
+        (60, Rect.fromLTWH(-230, -70, 600, 600)),
+      ]) {
+        final images = <Image>[
+          // This one has as many pixels as it covers.
+          drawSquares(squareSize),
+          // One pixel per square, which is smaller.
+          drawSquares(1),
+          // This one is larger.
+          drawSquares(squareSize * 4),
+        ];
+        for (final TileMode tileMode in TileMode.values) {
+          for (final sigma in <double>[2, 10]) {
+            final results = <Uint8List>[
+              for (final image in images)
+                await render((Canvas canvas) {
+                  canvas.drawImageRect(
+                    image,
+                    Rect.fromLTWH(0, 0, image.width.toDouble(), image.height.toDouble()),
+                    destination,
+                    Paint()..imageFilter = makeBlur(sigma, sigma, tileMode),
+                  );
+                }),
+            ];
+            final reason = 'tile mode: $tileMode, sigma: $sigma, destination: $destination';
+            expect(getMaxDifference(results[1], results[0]), lessThan(4), reason: 'small, $reason');
+            expect(getMaxDifference(results[2], results[0]), lessThan(4), reason: 'large, $reason');
+          }
+        }
+        for (final image in images) {
+          image.dispose();
+        }
+      }
+    });
+
+    // An image that is flipped gets squeezed along one axis, and so does its
+    // blur. It must not lose its pixels there because of the blur along the other
+    // axis.
+    test('does not change while an image is flipped', () async {
+      final Image image = drawSquares(40);
+      for (final tileMode in <TileMode>[TileMode.decal, TileMode.clamp]) {
+        for (final size in <int>[1, 2, 5, 12]) {
+          for (final squeezesX in <bool>[false, true]) {
+            final double scale = size / image.width;
+            final Uint8List bytes = await render((Canvas canvas) {
+              canvas
+                ..translate(squeezesX ? 100 : -100, squeezesX ? -100 : 100)
+                ..scale(squeezesX ? scale : 1, squeezesX ? 1 : scale)
+                ..drawImage(image, Offset.zero, Paint()..imageFilter = makeBlur(30, 30, tileMode));
+            });
+            // The image goes from 100 to 100 + size.
+            int getAlpha(int position) =>
+                bytes[(squeezesX ? 100 * 200 + position : position * 200 + 100) * 4 + 3];
+            final reason = 'tile mode: $tileMode, size: $size, squeezes x: $squeezesX';
+            expect(getAlpha(100 + size ~/ 2), greaterThan(250), reason: reason);
+            expect(getAlpha(100 - 4), 0, reason: reason);
+            expect(getAlpha(100 + size + 4), 0, reason: reason);
+          }
+        }
+      }
+      image.dispose();
+    });
+
+    // The blur gets squeezed together with the image, also if the image is larger
+    // than the screen.
+    test('is weaker along an axis that is squeezed', () async {
+      final Image image = drawSquares(80);
+      for (final scale in <double>[0.8, 0.6, 0.4]) {
+        for (final squeezesX in <bool>[false, true]) {
+          final double scaleX = squeezesX ? scale : 1;
+          final double scaleY = squeezesX ? 1 : scale;
+          void drawImage(Canvas canvas, Paint paint) {
+            canvas
+              ..translate(100, 100)
+              ..scale(scaleX, scaleY)
+              ..translate(-400, -400)
+              ..drawImage(image, Offset.zero, paint);
+          }
+
+          final Uint8List actual = await render((Canvas canvas) {
+            drawImage(canvas, Paint()..imageFilter = makeBlur(4, 4, TileMode.clamp));
+          });
+          // A layer only has the pixels of the screen, so it gets the blur that
+          // is visible.
+          final Uint8List expected = await render((Canvas canvas) {
+            canvas
+              ..saveLayer(
+                null,
+                Paint()..imageFilter = makeBlur(4 * scaleX, 4 * scaleY, TileMode.clamp),
+              )
+              ..save();
+            drawImage(canvas, Paint());
+            canvas
+              ..restore()
+              ..restore();
+          });
+          // The layer ends at the edges of the screen, so they look different.
+          var maxDifference = 0;
+          for (var y = 30; y < 170; y++) {
+            for (int i = (y * 200 + 30) * 4; i < (y * 200 + 170) * 4; i++) {
+              maxDifference = math.max(maxDifference, (actual[i] - expected[i]).abs());
+            }
+          }
+          expect(maxDifference, lessThan(8), reason: 'scale: $scale, squeezes x: $squeezesX');
+        }
+      }
+      image.dispose();
+    });
+
+    test('does not depend on the filter under it', () async {
+      final ImageFilter blur = makeBlur(6, 6, TileMode.decal);
+      for (final inner in <ImageFilter>[
+        makeBlur(10, 10, TileMode.decal),
+        makeBlur(30, 30, TileMode.decal),
+        makeScale(0.5, 0.5, 100, 100),
+        makeScale(2, 2, 100, 100),
+      ]) {
+        final content = Paint()..color = green;
+        const contentRect = Rect.fromLTRB(80, 80, 120, 120);
+        final Uint8List composed = await render((Canvas canvas) {
+          canvas
+            ..saveLayer(null, Paint()..imageFilter = ImageFilter.compose(outer: blur, inner: inner))
+            ..drawRect(contentRect, content)
+            ..restore();
+        });
+        // With a layer for each of the filters, it's the same picture.
+        final Uint8List nested = await render((Canvas canvas) {
+          canvas
+            ..saveLayer(null, Paint()..imageFilter = blur)
+            ..saveLayer(null, Paint()..imageFilter = inner)
+            ..drawRect(contentRect, content)
+            ..restore()
+            ..restore();
+        });
+        expect(getMaxDifference(composed, nested), lessThan(4), reason: 'over $inner');
+      }
+    });
+
+    // The blur also needs what is past the edge of the screen.
+    test('does not fade at the edge of the screen when it is scaled', () async {
+      for (final scale in <double>[0.1, 0.5, 1, 3]) {
+        final Uint8List bytes = await render((Canvas canvas) {
+          canvas.scale(scale);
+          canvas.drawOval(
+            Rect.fromCircle(center: Offset(100 / scale, 100 / scale), radius: 300 / scale),
+            Paint()
+              ..color = green
+              ..imageFilter = makeBlur(10 / scale, 10 / scale, TileMode.decal),
+          );
+        });
+        for (var i = 3; i < bytes.length; i += 4) {
+          if (bytes[i] < 250) {
+            final int pixel = i ~/ 4;
+            fail('With a scale of $scale, (${pixel % 200}, ${pixel ~/ 200}) is not opaque.');
+          }
+        }
+      }
+    });
   });
 
   test('ImageFilter - dilate', () async {
