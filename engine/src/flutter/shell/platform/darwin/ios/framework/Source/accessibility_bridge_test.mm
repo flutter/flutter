@@ -3399,4 +3399,71 @@ struct BridgeFixture {
   XCTAssertEqual(replyCount, 2);
 }
 
+// When the focused item leaves a scrolling list, keep VoiceOver in that list
+// instead of restarting the search from the root, which lands on the app bar.
+- (void)testFocusStaysInScrollingListWhenFocusedChildIsRemoved {
+  flutter::MockDelegate mock_delegate;
+  fml::MessageLoop::EnsureInitializedForCurrentThread();
+  auto runner = fml::MessageLoop::GetCurrent().GetTaskRunner();
+  flutter::TaskRunners runners(self.name.UTF8String, runner, runner, runner, runner);
+  auto platform_view = std::make_unique<flutter::PlatformViewIOS>(
+      mock_delegate, nil, runners, std::make_shared<fml::SyncSwitch>());
+  id engine = OCMClassMock([FlutterEngine class]);
+  id viewController = OCMClassMock([FlutterViewController class]);
+  FlutterView* view = [[FlutterView alloc] initWithDelegate:engine opaque:YES enableWideGamut:NO];
+  view.frame = CGRectMake(0, 0, 400, 800);
+  UIWindow* window = [[UIWindow alloc] initWithFrame:view.frame];
+  [window addSubview:view];
+  StubLoadedView(viewController, view);
+  OCMStub([viewController isVoiceOverRunning]).andReturn(YES);
+
+  NSMutableArray* targets = [NSMutableArray array];
+  auto ios_delegate = std::make_unique<flutter::MockIosDelegate>();
+  ios_delegate->on_PostAccessibilityNotification_ =
+      [targets](UIAccessibilityNotifications notification, id argument) {
+        if (notification == UIAccessibilityLayoutChangedNotification) {
+          [targets addObject:argument ?: NSNull.null];
+        }
+      };
+  auto bridge = std::make_unique<flutter::AccessibilityBridge>(viewController, platform_view.get(),
+                                                               nil, std::move(ios_delegate));
+
+  flutter::SemanticsNodeUpdates nodes;
+  for (int i = 0; i <= 6; ++i) {
+    nodes[i].id = i;
+    nodes[i].rect = SkRect::MakeXYWH(0, 350, 400, 100);
+  }
+  nodes[0].rect = SkRect::MakeWH(400, 800);
+  nodes[0].transform = SkM44::Scale(window.screen.scale, window.screen.scale, 1);
+  nodes[0].childrenInTraversalOrder = nodes[0].childrenInHitTestOrder = {1, 2};
+  nodes[1].label = "Back";
+  nodes[1].rect = SkRect::MakeWH(400, 60);
+  auto& list = nodes[2];
+  list.rect = SkRect::MakeXYWH(0, 60, 400, 740);
+  list.actions = flutter::kVerticalScrollSemanticsActions;
+  list.flags.hasImplicitScrolling = true;
+  list.scrollPosition = 0;
+  list.scrollExtentMax = 2000;
+  list.childrenInTraversalOrder = list.childrenInHitTestOrder = {3, 4, 5, 6};
+  nodes[3].label = "First";
+  nodes[4].label = "Middle";
+  nodes[5].label = "Last";
+  nodes[6].label = "Hidden";
+  nodes[6].flags.isHidden = true;
+  nodes[3].rect = SkRect::MakeXYWH(0, 60, 400, 100);
+  nodes[4].rect = SkRect::MakeXYWH(0, 340, 400, 100);
+  nodes[5].rect = SkRect::MakeXYWH(0, 600, 400, 100);
+  nodes[6].rect = SkRect::MakeXYWH(0, 700, 400, 100);
+  bridge->UpdateSemantics(nodes, {});
+  bridge->AccessibilityObjectDidBecomeFocused(3);
+  [targets removeAllObjects];
+
+  // The focused child disappears without the list scrolling.
+  list.childrenInTraversalOrder = list.childrenInHitTestOrder = {4, 5, 6};
+  bridge->UpdateSemantics({{2, list}}, {});
+
+  XCTAssertEqual(targets.count, 1u);
+  XCTAssertEqualObjects([targets.lastObject accessibilityLabel], @"Middle");
+}
+
 @end

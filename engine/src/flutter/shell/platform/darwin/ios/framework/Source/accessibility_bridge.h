@@ -117,6 +117,15 @@ class AccessibilityBridge final : public AccessibilityBridgeIos {
   static constexpr int32_t kSemanticObjectIdInvalid = -1;
   int32_t last_focused_semantics_object_id_ = kSemanticObjectIdInvalid;
 
+  // Keeps VoiceOver focus inside the scrollable that lost the focused child.
+  // Replacing the app bar means the user has to swipe all the way back to the
+  // list, so prefer a visible item from the same list while the removal is
+  // still settling. Cleared once VoiceOver acknowledges the new focus, when
+  // the route changes, or when the request expires.
+  int32_t pending_scroll_list_id_ = kSemanticObjectIdInvalid;
+  int32_t pending_scroll_target_id_ = kSemanticObjectIdInvalid;
+  double pending_scroll_deadline_ = 0;
+
   NSMutableDictionary<NSNumber*, SemanticsObject*>* objects_;
   FlutterBasicMessageChannel* accessibility_channel_;
   int32_t previous_route_id_ = 0;
