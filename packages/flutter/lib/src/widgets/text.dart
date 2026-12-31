@@ -728,8 +728,9 @@ class Text extends StatelessWidget {
     if (style == null || style!.inherit) {
       effectiveTextStyle = defaultTextStyle.style.merge(style);
     }
-    if (MediaQuery.boldTextOf(context)) {
-      effectiveTextStyle = effectiveTextStyle!.merge(const TextStyle(fontWeight: FontWeight.bold));
+    if (MediaQuery.boldTextOf(context) &&
+        (effectiveTextStyle!.fontWeight?.value ?? 0) < FontWeight.bold.value) {
+      effectiveTextStyle = effectiveTextStyle.merge(const TextStyle(fontWeight: FontWeight.bold));
     }
     // TODO(Renzo-Olivares): Investigate ways the framework can automatically
     // apply MediaQueryData.paragraphSpacingOverride to its own text components.
