@@ -1975,6 +1975,33 @@ void main() {
       }
     });
 
+    testWidgets('animateToItem reaches index when builder itemCount is omitted', (
+      WidgetTester tester,
+    ) async {
+      final controller = CarouselController(initialItem: 2);
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: CarouselView.builder(
+              itemExtent: 200,
+              controller: controller,
+              itemBuilder: (BuildContext context, int index) {
+                return Center(child: Text('Item $index'));
+              },
+            ),
+          ),
+        ),
+      );
+
+      controller.animateToItem(5);
+      await tester.pumpAndSettle();
+
+      expect(controller.leadingItem, 5);
+      expect(find.text('Item 5'), findsOneWidget);
+    });
+
     testWidgets('CarouselView infinite', (WidgetTester tester) async {
       final controller = CarouselController();
       addTearDown(controller.dispose);
