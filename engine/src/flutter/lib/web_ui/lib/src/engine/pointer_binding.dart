@@ -19,6 +19,7 @@ import 'platform_dispatcher.dart';
 import 'pointer_binding/event_position_helper.dart';
 import 'pointer_converter.dart';
 import 'semantics.dart';
+import 'text_editing/text_editing.dart';
 import 'view_embedder/embedding_strategy/full_page_embedding_strategy.dart';
 import 'window.dart';
 
@@ -144,6 +145,7 @@ class PointerBinding {
   static void debugResetGlobalState() {
     clickDebouncer.reset();
     PointerDataConverter.globalPointerState.reset();
+    _PointerAdapter._iosTouchCandidate = null;
   }
 
   SafariPointerEventWorkaround? _safariWorkaround;
@@ -1128,6 +1130,26 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
   /// what that method reconciles against the touches actually on the surface.
   final Set<int> _downTouchDevices = <int>{};
 
+  static final DomEventListenerOptions _captureOptions = DomEventListenerOptions(capture: true);
+  static ({int viewId, int pointerId})? _iosTouchCandidate;
+  DomEventListener? _iosClickListener;
+
+  @override
+  void dispose() {
+    if (_iosTouchCandidate?.viewId == _view.viewId) {
+      _iosTouchCandidate = null;
+    }
+    if (_iosClickListener != null) {
+      _viewTarget.removeEventListener('click', _iosClickListener, _captureOptions);
+      _iosClickListener = null;
+      textEditing.cancelIosTouchGestureForView(_view.viewId);
+    }
+    super.dispose();
+  }
+
+  bool _isInsidePlatformView(DomEventTarget? target) =>
+      target.isA<DomElement>() && (target! as DomElement).closest('flt-platform-view') != null;
+
   @visibleForTesting
   Iterable<int> debugTrackedDevices() => _sanitizers.keys;
 
@@ -1149,6 +1171,9 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       final int device = _getPointerId(event);
       _sanitizers.remove(device);
       _downTouchDevices.remove(device);
+      if (_iosTouchCandidate == (viewId: _view.viewId, pointerId: device)) {
+        _iosTouchCandidate = null;
+      }
     }
   }
 
@@ -1246,6 +1271,17 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       if (event.pointerType == 'touch') {
         _downTouchDevices.add(device);
       }
+      if (isIosSafari) {
+        if (!EngineSemantics.instance.semanticsEnabled &&
+            event.pointerType == 'touch' &&
+            event.isPrimary &&
+            _downTouchDevices.length == 1 &&
+            !_isInsidePlatformView(event.target)) {
+          _iosTouchCandidate = (viewId: _view.viewId, pointerId: device);
+        } else {
+          _iosTouchCandidate = null;
+        }
+      }
       _callback(event, pointerData);
       _capturePointerIfFlutterContent(event);
 
@@ -1325,9 +1361,17 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
         final pointerData = <ui.PointerData>[];
         final _SanitizedDetails? details = _getSanitizer(device)
             .sanitizeUpEvent(buttons: event.buttons?.toInt());
+        final isIosTouchCandidate = _iosTouchCandidate == (viewId: _view.viewId, pointerId: device);
         _removePointerIfUnhoverable(event);
         if (details != null) {
           _convertEventsToPointerData(data: pointerData, event: event, details: details);
+          if (isIosTouchCandidate &&
+              !EngineSemantics.instance.semanticsEnabled &&
+              details.change == ui.PointerChange.up) {
+            // Sample document.hasFocus() before framework handling can create
+            // or focus an editing element.
+            textEditing.recordIosTouchRelease(viewId: _view.viewId);
+          }
           _callback(event, pointerData);
         }
       }
@@ -1386,6 +1430,15 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
       _cancelAbandonedTouches(event as DomTouchEvent);
     });
 
+    if (isIosSafari) {
+      _iosClickListener = createDomEventListener((DomEvent event) {
+        if (!_isInsidePlatformView(event.target)) {
+          textEditing.handleIosTouchClick(viewId: _view.viewId, isTrusted: event.isTrusted);
+        }
+      });
+      _viewTarget.addEventListener('click', _iosClickListener, _captureOptions);
+    }
+
     _addWheelEventListener((DomEvent event) {
       _handleWheelEvent(event);
     });
@@ -1434,6 +1487,9 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
     final Duration timeStamp = _BaseAdapter._eventTimeStampToDuration(event.timeStamp!);
     for (final device in stale) {
       _sanitizers.remove(device);
+      if (_iosTouchCandidate == (viewId: _view.viewId, pointerId: device)) {
+        _iosTouchCandidate = null;
+      }
       // `convert` defaults `change` to `PointerChange.cancel`. It also replaces
       // a cancel's coordinates with the pointer's last known location, so no
       // position is supplied here.
