@@ -11,12 +11,22 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import android.annotation.TargetApi;
+import android.content.Context;
 import android.graphics.Insets;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsAnimation;
+import android.widget.FrameLayout;
+import androidx.annotation.NonNull;
+import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import io.flutter.embedding.engine.mutatorsstack.FlutterMutatorView;
+import io.flutter.plugin.platform.PlatformViewWrapper;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
@@ -815,5 +825,230 @@ public class ImeSyncDeferringInsetsCallbackTest {
     // The only dispatchApplyWindowInsets call should have been the initial open from step 1.
     verify(view, org.mockito.Mockito.times(1))
         .dispatchApplyWindowInsets(org.mockito.ArgumentMatchers.any(WindowInsets.class));
+  }
+
+  /** A FrameLayout standing in for FlutterView that records the IME insets it applies. */
+  private static class RecordingParentView extends FrameLayout {
+    final List<Integer> appliedImeBottoms = new ArrayList<>();
+
+    RecordingParentView(Context context) {
+      super(context);
+    }
+
+    @Override
+    @NonNull
+    public WindowInsets onApplyWindowInsets(@NonNull WindowInsets insets) {
+      appliedImeBottoms.add(insets.getInsets(WindowInsets.Type.ime()).bottom);
+      return super.onApplyWindowInsets(insets);
+    }
+  }
+
+  /** Adds a child to {@code parent} that records the insets it is dispatched. */
+  private static List<WindowInsets> addRecordingChild(ViewGroup parent, View child) {
+    List<WindowInsets> received = new ArrayList<>();
+    child.setOnApplyWindowInsetsListener(
+        (v, insets) -> {
+          received.add(insets);
+          return insets;
+        });
+    parent.addView(child);
+    return received;
+  }
+
+  private static List<Integer> imeBottoms(List<WindowInsets> insetsList) {
+    List<Integer> bottoms = new ArrayList<>();
+    for (WindowInsets insets : insetsList) {
+      bottoms.add(insets.getInsets(WindowInsets.Type.ime()).bottom);
+    }
+    return bottoms;
+  }
+
+  /**
+   * Tests that child views of the view (e.g. platform views such as a WebView) receive the animated
+   * IME insets on every animation frame, instead of only once in onEnd.
+   *
+   * <p>Rationale / Added for: flutter/flutter#191094. Native views embedded in a FlutterView that
+   * consume IME insets (e.g. Android WebView resizing its visual viewport) previously only received
+   * the IME insets after the keyboard animation finished, causing content to snap when opening and
+   * a blank gap to be exposed when closing.
+   */
+  @Test
+  public void imeAnimation_opening_dispatchesAnimatedInsetsToChildViews() {
+    Context context = ApplicationProvider.getApplicationContext();
+    RecordingParentView parent = new RecordingParentView(context);
+    ImeSyncDeferringInsetsCallback callback = new ImeSyncDeferringInsetsCallback(parent);
+    callback.install();
+    List<WindowInsets> childInsets = addRecordingChild(parent, new View(context));
+    // Platform view wrappers used by TLHC (PlatformViewWrapper) and Hybrid Composition / HCPP
+    // (FlutterMutatorView) must forward the insets to the embedded native view.
+    PlatformViewWrapper tlhcWrapper = new PlatformViewWrapper(context);
+    List<WindowInsets> tlhcEmbeddedInsets = addRecordingChild(tlhcWrapper, new View(context));
+    parent.addView(tlhcWrapper);
+    FlutterMutatorView hcWrapper = new FlutterMutatorView(context);
+    List<WindowInsets> hcEmbeddedInsets = addRecordingChild(hcWrapper, new View(context));
+    parent.addView(hcWrapper);
+
+    WindowInsetsAnimation animation = mock(WindowInsetsAnimation.class);
+    when(animation.getTypeMask()).thenReturn(WindowInsets.Type.ime());
+
+    // PREPARED: The target insets arrive through the regular dispatch path. Neither the view nor
+    // its children may see the target IME insets before the animation starts.
+    callback.getAnimationCallback().onPrepare(animation);
+    WindowInsets targetInsets =
+        new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, FINAL_IME_BOTTOM_INSET))
+            .setInsets(
+                WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, NAVIGATION_BAR_BOTTOM_INSET))
+            .build();
+    parent.dispatchApplyWindowInsets(targetInsets);
+    assertEquals(Collections.emptyList(), parent.appliedImeBottoms);
+    assertEquals(Collections.emptyList(), childInsets);
+    assertEquals(Collections.emptyList(), tlhcEmbeddedInsets);
+    assertEquals(Collections.emptyList(), hcEmbeddedInsets);
+
+    // ANIMATING: Each frame's animated insets reach the view and all of its children.
+    WindowInsets rawProgressInsets =
+        new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, 0))
+            .setInsets(
+                WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, NAVIGATION_BAR_BOTTOM_INSET))
+            .build();
+    when(animation.getInterpolatedFraction()).thenReturn(0.5f);
+    callback
+        .getAnimationCallback()
+        .onProgress(rawProgressInsets, Collections.singletonList(animation));
+    when(animation.getInterpolatedFraction()).thenReturn(1.0f);
+    callback
+        .getAnimationCallback()
+        .onProgress(rawProgressInsets, Collections.singletonList(animation));
+
+    List<Integer> expectedAnimated = Arrays.asList(50, FINAL_IME_BOTTOM_INSET);
+    assertEquals(expectedAnimated, parent.appliedImeBottoms);
+    assertEquals(expectedAnimated, imeBottoms(childInsets));
+    assertEquals(expectedAnimated, imeBottoms(tlhcEmbeddedInsets));
+    assertEquals(expectedAnimated, imeBottoms(hcEmbeddedInsets));
+    // Other inset types are passed through untouched.
+    assertEquals(
+        NAVIGATION_BAR_BOTTOM_INSET,
+        childInsets.get(0).getInsets(WindowInsets.Type.navigationBars()).bottom);
+    // Forwarding to children must not disturb the captured target insets.
+    assertEquals(
+        ImeSyncDeferringInsetsCallback.AnimationStateMachine.State.ANIMATING,
+        callback.getStateMachine().getState());
+    assertEquals(targetInsets, callback.getStateMachine().getLastWindowInsets());
+
+    // onEnd: The settled target insets are still dispatched to the view and its children.
+    callback.getAnimationCallback().onEnd(animation);
+    List<Integer> expectedWithSettled =
+        Arrays.asList(50, FINAL_IME_BOTTOM_INSET, FINAL_IME_BOTTOM_INSET);
+    assertEquals(expectedWithSettled, parent.appliedImeBottoms);
+    assertEquals(expectedWithSettled, imeBottoms(childInsets));
+    assertEquals(expectedWithSettled, imeBottoms(tlhcEmbeddedInsets));
+    assertEquals(expectedWithSettled, imeBottoms(hcEmbeddedInsets));
+    assertEquals(
+        ImeSyncDeferringInsetsCallback.AnimationStateMachine.State.IDLE,
+        callback.getStateMachine().getState());
+  }
+
+  /**
+   * Tests that child views shrink their IME insets on every frame of the closing animation.
+   *
+   * <p>Rationale / Added for: flutter/flutter#191094. While the keyboard closed, child views kept
+   * the full keyboard inset until onEnd, exposing a blank gap where the keyboard used to be.
+   */
+  @Test
+  public void imeAnimation_closing_dispatchesAnimatedInsetsToChildViews() {
+    Context context = ApplicationProvider.getApplicationContext();
+    RecordingParentView parent = new RecordingParentView(context);
+    ImeSyncDeferringInsetsCallback callback = new ImeSyncDeferringInsetsCallback(parent);
+    callback.install();
+    List<WindowInsets> childInsets = addRecordingChild(parent, new View(context));
+
+    // IDLE: The keyboard is open; non-animated insets pass through to the view and children.
+    WindowInsets openInsets =
+        new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, FINAL_IME_BOTTOM_INSET))
+            .build();
+    parent.dispatchApplyWindowInsets(openInsets);
+    assertEquals(Arrays.asList(FINAL_IME_BOTTOM_INSET), imeBottoms(childInsets));
+
+    WindowInsetsAnimation animation = mock(WindowInsetsAnimation.class);
+    when(animation.getTypeMask()).thenReturn(WindowInsets.Type.ime());
+
+    // PREPARED: The closed target insets are deferred.
+    callback.getAnimationCallback().onPrepare(animation);
+    WindowInsets closedInsets =
+        new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, 0))
+            .build();
+    parent.dispatchApplyWindowInsets(closedInsets);
+    assertEquals(Arrays.asList(FINAL_IME_BOTTOM_INSET), imeBottoms(childInsets));
+
+    // ANIMATING: The child's IME inset shrinks with the animation.
+    when(animation.getInterpolatedFraction()).thenReturn(0.5f);
+    callback.getAnimationCallback().onProgress(openInsets, Collections.singletonList(animation));
+    assertEquals(Arrays.asList(FINAL_IME_BOTTOM_INSET, 50), imeBottoms(childInsets));
+    assertEquals(Arrays.asList(FINAL_IME_BOTTOM_INSET, 50), parent.appliedImeBottoms);
+
+    // onEnd: The settled closed insets are dispatched.
+    callback.getAnimationCallback().onEnd(animation);
+    assertEquals(Arrays.asList(FINAL_IME_BOTTOM_INSET, 50, 0), imeBottoms(childInsets));
+    assertEquals(Arrays.asList(FINAL_IME_BOTTOM_INSET, 50, 0), parent.appliedImeBottoms);
+  }
+
+  /**
+   * Tests that animated insets are not forwarded to children of a view that fits system windows,
+   * matching ViewGroup dispatch, where such a view consumes the insets before its children.
+   */
+  @Test
+  public void imeAnimation_viewFitsSystemWindows_doesNotDispatchToChildViews() {
+    Context context = ApplicationProvider.getApplicationContext();
+    RecordingParentView parent = new RecordingParentView(context);
+    parent.setFitsSystemWindows(true);
+    ImeSyncDeferringInsetsCallback callback = new ImeSyncDeferringInsetsCallback(parent);
+    callback.install();
+    List<WindowInsets> childInsets = addRecordingChild(parent, new View(context));
+
+    WindowInsetsAnimation animation = mock(WindowInsetsAnimation.class);
+    when(animation.getTypeMask()).thenReturn(WindowInsets.Type.ime());
+    callback.getAnimationCallback().onPrepare(animation);
+    WindowInsets targetInsets =
+        new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, FINAL_IME_BOTTOM_INSET))
+            .build();
+    parent.dispatchApplyWindowInsets(targetInsets);
+    when(animation.getInterpolatedFraction()).thenReturn(0.5f);
+    callback.getAnimationCallback().onProgress(targetInsets, Collections.singletonList(animation));
+
+    assertEquals(Arrays.asList(50), parent.appliedImeBottoms);
+    assertEquals(Collections.emptyList(), childInsets);
+  }
+
+  /**
+   * Tests that non-IME animations (which this class does not drive) do not cause insets to be
+   * forwarded to child views from onProgress.
+   */
+  @Test
+  public void nonImeAnimation_onProgress_doesNotDispatchToChildViews() {
+    Context context = ApplicationProvider.getApplicationContext();
+    RecordingParentView parent = new RecordingParentView(context);
+    ImeSyncDeferringInsetsCallback callback = new ImeSyncDeferringInsetsCallback(parent);
+    callback.install();
+    List<WindowInsets> childInsets = addRecordingChild(parent, new View(context));
+
+    WindowInsetsAnimation statusBarAnimation = mock(WindowInsetsAnimation.class);
+    when(statusBarAnimation.getTypeMask()).thenReturn(WindowInsets.Type.statusBars());
+    when(statusBarAnimation.getInterpolatedFraction()).thenReturn(0.5f);
+    callback.getAnimationCallback().onPrepare(statusBarAnimation);
+    WindowInsets insets =
+        new WindowInsets.Builder()
+            .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 24, 0, 0))
+            .build();
+    callback
+        .getAnimationCallback()
+        .onProgress(insets, Collections.singletonList(statusBarAnimation));
+
+    assertEquals(Collections.emptyList(), childInsets);
+    assertEquals(Collections.emptyList(), parent.appliedImeBottoms);
   }
 }
