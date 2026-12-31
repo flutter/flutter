@@ -51,6 +51,7 @@ class Surface {
   uint32_t SetCanvas(SkwasmObject canvas);
   void OnInitialized(uint32_t callback_id, bool success);
   void ReceiveCanvasOnWorker(SkwasmObject canvas, uint32_t callback_id);
+  void FailInitializationOnWorker(uint32_t callback_id);
 
   // Resizing
   uint32_t SetSize(int width, int height);
@@ -104,8 +105,7 @@ class Surface {
  private:
   void Init();
   void ReleaseContext();
-  void ResizeSurface(int width, int height);
-  void RecreateSurface();
+  bool ResizeSurface(int width, int height);
 
   CallbackHandler* callback_handler_ = nullptr;
 

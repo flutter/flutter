@@ -84,11 +84,16 @@ mergeInto(LibraryManager.library, {
         }
         switch (skwasmMessage) {
           case 'transferCanvas':
-            _surface_receiveCanvasOnWorker(
-              data.surface,
-              data.canvas,
-              data.callbackId,
-            );
+            try {
+              _surface_receiveCanvasOnWorker(
+                data.surface,
+                data.canvas,
+                data.callbackId,
+              );
+            } catch (e) {
+              console.warn('Skwasm failed to initialize surface:', e);
+              _surface_failInitializationOnWorker(data.surface, data.callbackId);
+            }
             return;
           case 'onInitialized':
             _surface_onInitialized(data.surface, data.callbackId, data.success);
@@ -249,6 +254,9 @@ mergeInto(LibraryManager.library, {
     };
     _skwasm_resizeCanvas = function(contextHandle, width, height) {
       const canvas = handleToCanvasMap.get(contextHandle);
+      if (!canvas) {
+        return;
+      }
       canvas.width = width;
       canvas.height = height;
     };
@@ -290,7 +298,24 @@ mergeInto(LibraryManager.library, {
     _skwasm_captureImageBitmap = function (contextHandle, imageBitmaps) {
       if (!imageBitmaps) imageBitmaps = Array();
       const canvas = handleToCanvasMap.get(contextHandle);
-      imageBitmaps.push(canvas.transferToImageBitmap());
+      const contextObj = GL.contexts[contextHandle];
+      const glCtx = contextObj ? contextObj.GLctx : null;
+      if (!canvas || !glCtx || glCtx.isContextLost()) {
+        for (const bitmap of imageBitmaps) {
+          bitmap.close();
+        }
+        return Array();
+      }
+      try {
+        imageBitmaps.push(canvas.transferToImageBitmap());
+      } catch (_) {
+        // `transferToImageBitmap` throws `InvalidStateError` in Chromium if the
+        // WebGL context was lost before `webglcontextlost` fired.
+        for (const bitmap of imageBitmaps) {
+          bitmap.close();
+        }
+        return Array();
+      }
       return imageBitmaps;
     };
 
@@ -345,8 +370,14 @@ mergeInto(LibraryManager.library, {
       }, []);
     };
     _skwasm_triggerContextLossOnCanvas = function () {
+      if (!GL.currentContext || !GL.currentContext.GLctx) {
+        return;
+      }
       const glCtx = GL.currentContext.GLctx;
-      glCtx.getExtension("WEBGL_lose_context").loseContext();
+      const loseContextExt = glCtx.getExtension("WEBGL_lose_context");
+      if (loseContextExt) {
+        loseContextExt.loseContext();
+      }
     };
 
     // GL Context
@@ -365,6 +396,19 @@ mergeInto(LibraryManager.library, {
       };
       const contextHandle = GL.createContext(canvas, contextAttributes);
       if (!contextHandle) {
+        return 0;
+      }
+      const contextObj = GL.contexts[contextHandle];
+      const glCtx = contextObj ? contextObj.GLctx : null;
+      // Reject an already-lost context before Skia/Impeller queries it.
+      // Emscripten's `glGetShaderPrecisionFormat` throws on a lost context
+      // (`null.rangeMin`), and registering a context-loss listener on a
+      // canvas whose initialization fails would later fire an unregistered
+      // callback ID on the main thread.
+      if (!glCtx || glCtx.isContextLost()) {
+        canvas.width = 0;
+        canvas.height = 0;
+        GL.deleteContext(contextHandle);
         return 0;
       }
       handleToCanvasMap.set(contextHandle, canvas);
