@@ -1198,6 +1198,14 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
   Offset? _currentDragStartRelatedToOrigin;
   Offset? _currentDragEndRelatedToOrigin;
 
+  /// Whether [_currentDragStartRelatedToOrigin] was inferred rather than
+  /// reported by the pointer. See [SelectionEdgeUpdateEvent.synthesized].
+  bool _currentDragStartSynthesized = false;
+
+  /// Whether [_currentDragEndRelatedToOrigin] was inferred rather than
+  /// reported by the pointer. See [SelectionEdgeUpdateEvent.synthesized].
+  bool _currentDragEndSynthesized = false;
+
   // The scrollable only auto scrolls if the selection starts in the scrollable.
   bool _selectionStartsInScrollable = false;
 
@@ -1265,6 +1273,8 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
     _selectableEndEdgeUpdateRecords.clear();
     _currentDragStartRelatedToOrigin = null;
     _currentDragEndRelatedToOrigin = null;
+    _currentDragStartSynthesized = false;
+    _currentDragEndSynthesized = false;
     _selectionStartsInScrollable = false;
     return super.handleClearSelection(event);
   }
@@ -1273,28 +1283,38 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
   SelectionResult handleSelectionEdgeUpdate(SelectionEdgeUpdateEvent event) {
     if (_currentDragEndRelatedToOrigin == null && _currentDragStartRelatedToOrigin == null) {
       assert(!_selectionStartsInScrollable);
-      _selectionStartsInScrollable = _globalPositionInScrollable(event.globalPosition);
+      // A synthesized position is not where the pointer is, so it cannot tell
+      // that the selection starts in this scrollable, even if it lands inside
+      // of it.
+      _selectionStartsInScrollable =
+          !event.synthesized && _globalPositionInScrollable(event.globalPosition);
     }
     final Offset deltaToOrigin = _getDeltaToScrollOrigin(state);
+    final box = state.context.findRenderObject()! as RenderBox;
+    final Offset localPosition = box.globalToLocal(event.globalPosition);
+    final Offset? inferredPosition = _inferPositionOutsideScrollable(box, localPosition);
+    final Offset positionRelatedToOrigin =
+        inferredPosition ??
+        box.localToGlobal(localPosition.translate(deltaToOrigin.dx, deltaToOrigin.dy));
+    final Offset position = positionRelatedToOrigin.translate(-deltaToOrigin.dx, -deltaToOrigin.dy);
+    // The children must not mistake a position this scrollable made up, or one
+    // that an ancestor made up, for the location of the pointer.
+    final bool synthesized = event.synthesized || inferredPosition != null;
     if (event.type == SelectionEventType.endEdgeUpdate) {
-      _currentDragEndRelatedToOrigin = _inferPositionRelatedToOrigin(event.globalPosition);
-      final Offset endOffset = _currentDragEndRelatedToOrigin!.translate(
-        -deltaToOrigin.dx,
-        -deltaToOrigin.dy,
-      );
+      _currentDragEndRelatedToOrigin = positionRelatedToOrigin;
+      _currentDragEndSynthesized = synthesized;
       event = SelectionEdgeUpdateEvent.forEnd(
-        globalPosition: endOffset,
+        globalPosition: position,
         granularity: event.granularity,
+        synthesized: synthesized,
       );
     } else {
-      _currentDragStartRelatedToOrigin = _inferPositionRelatedToOrigin(event.globalPosition);
-      final Offset startOffset = _currentDragStartRelatedToOrigin!.translate(
-        -deltaToOrigin.dx,
-        -deltaToOrigin.dy,
-      );
+      _currentDragStartRelatedToOrigin = positionRelatedToOrigin;
+      _currentDragStartSynthesized = synthesized;
       event = SelectionEdgeUpdateEvent.forStart(
-        globalPosition: startOffset,
+        globalPosition: position,
         granularity: event.granularity,
+        synthesized: synthesized,
       );
     }
     final SelectionResult result = super.handleSelectionEdgeUpdate(event);
@@ -1321,23 +1341,32 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
     return result;
   }
 
-  Offset _inferPositionRelatedToOrigin(Offset globalPosition) {
-    final box = state.context.findRenderObject()! as RenderBox;
-    final Offset localPosition = box.globalToLocal(globalPosition);
-    if (!_selectionStartsInScrollable) {
-      // If the selection starts outside of the scrollable, selecting across the
-      // scrollable boundary will act as selecting the entire content in the
-      // scrollable. This logic move the offset to the 0.0 or infinity to cover
-      // the entire content if the input position is outside of the scrollable.
-      if (localPosition.dy < 0 || localPosition.dx < 0) {
-        return box.localToGlobal(Offset.zero);
-      }
-      if (localPosition.dy > box.size.height || localPosition.dx > box.size.width) {
-        return Offset.infinite;
-      }
+  // Returns the position that stands in for `localPosition` if the selection
+  // starts outside of this scrollable and `localPosition` is outside of it as
+  // well, or null if `localPosition` is to be used as is.
+  //
+  // Selecting across the boundary of a scrollable that the selection did not
+  // start in acts as selecting the entire content of the scrollable. This
+  // moves the position to the content origin or to infinity to cover the
+  // entire content.
+  //
+  // A position returned by this method is not the location of the pointer.
+  // Events that carry it are marked as SelectionEdgeUpdateEvent.synthesized so
+  // that a nested scrollable that happens to contain it does not conclude that
+  // the selection started inside of it. See
+  // https://github.com/flutter/flutter/issues/181169 and
+  // https://github.com/flutter/flutter/issues/199152.
+  Offset? _inferPositionOutsideScrollable(RenderBox box, Offset localPosition) {
+    if (_selectionStartsInScrollable) {
+      return null;
     }
-    final Offset deltaToOrigin = _getDeltaToScrollOrigin(state);
-    return box.localToGlobal(localPosition.translate(deltaToOrigin.dx, deltaToOrigin.dy));
+    if (localPosition.dy < 0 || localPosition.dx < 0) {
+      return box.localToGlobal(Offset.zero);
+    }
+    if (localPosition.dy >= box.size.height || localPosition.dx >= box.size.width) {
+      return Offset.infinite;
+    }
+    return null;
   }
 
   /// Infers the [_currentDragStartRelatedToOrigin] and
@@ -1368,6 +1397,9 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
         transform,
         localDragStart + deltaToOrigin,
       );
+      // A location taken from the selection itself is where the user selected,
+      // so it is not synthesized.
+      _currentDragStartSynthesized = false;
     }
     if (currentSelectionEndIndex != -1 &&
         (_currentDragEndRelatedToOrigin == null || forceUpdateEnd)) {
@@ -1383,6 +1415,7 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
         transform,
         localDragEnd + deltaToOrigin,
       );
+      _currentDragEndSynthesized = false;
     }
   }
 
@@ -1567,7 +1600,10 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
         -deltaToOrigin.dy,
       );
       selectable.dispatchSelectionEvent(
-        SelectionEdgeUpdateEvent.forStart(globalPosition: startOffset),
+        SelectionEdgeUpdateEvent.forStart(
+          globalPosition: startOffset,
+          synthesized: _currentDragStartSynthesized,
+        ),
       );
       // Make sure we track that we have synthesized a start event for this selectable,
       // so we don't synthesize events unnecessarily.
@@ -1583,7 +1619,12 @@ class _ScrollableSelectionContainerDelegate extends MultiSelectableSelectionCont
         -deltaToOrigin.dx,
         -deltaToOrigin.dy,
       );
-      selectable.dispatchSelectionEvent(SelectionEdgeUpdateEvent.forEnd(globalPosition: endOffset));
+      selectable.dispatchSelectionEvent(
+        SelectionEdgeUpdateEvent.forEnd(
+          globalPosition: endOffset,
+          synthesized: _currentDragEndSynthesized,
+        ),
+      );
       // Make sure we track that we have synthesized an end event for this selectable,
       // so we don't synthesize events unnecessarily.
       _selectableEndEdgeUpdateRecords[selectable] = state.position.pixels;

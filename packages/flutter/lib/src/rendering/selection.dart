@@ -520,9 +520,13 @@ class SelectionEdgeUpdateEvent extends SelectionEvent {
   ///
   /// The [granularity] contains the granularity which the selection edge should move by.
   /// This value defaults to [TextGranularity.character].
+  ///
+  /// The [synthesized] argument indicates whether the [globalPosition] was
+  /// inferred rather than reported by the pointer. This value defaults to false.
   const SelectionEdgeUpdateEvent.forStart({
     required this.globalPosition,
     TextGranularity? granularity,
+    this.synthesized = false,
   }) : granularity = granularity ?? TextGranularity.character,
        super._(SelectionEventType.startEdgeUpdate);
 
@@ -532,9 +536,13 @@ class SelectionEdgeUpdateEvent extends SelectionEvent {
   ///
   /// The [granularity] contains the granularity which the selection edge should move by.
   /// This value defaults to [TextGranularity.character].
+  ///
+  /// The [synthesized] argument indicates whether the [globalPosition] was
+  /// inferred rather than reported by the pointer. This value defaults to false.
   const SelectionEdgeUpdateEvent.forEnd({
     required this.globalPosition,
     TextGranularity? granularity,
+    this.synthesized = false,
   }) : granularity = granularity ?? TextGranularity.character,
        super._(SelectionEventType.endEdgeUpdate);
 
@@ -547,6 +555,26 @@ class SelectionEdgeUpdateEvent extends SelectionEvent {
   ///
   /// Defaults to [TextGranularity.character].
   final TextGranularity granularity;
+
+  /// Whether the [globalPosition] was inferred by an ancestor rather than
+  /// reported by the pointer that drives the selection.
+  ///
+  /// A [Selectable] that contains other selectables sometimes has to make up
+  /// the location of a selection edge for its children. For example, when a
+  /// selection starts before a [Scrollable] and ends inside it, the scrollable
+  /// tells its children that the selection starts at the beginning of its
+  /// content, even though the pointer was never there.
+  ///
+  /// Such a location says where the selection edge is, but it must not be
+  /// mistaken for the place where the user started or continued the drag. A
+  /// [Scrollable], for instance, only auto scrolls a selection that started
+  /// inside it, and ignores synthesized events when it makes that decision.
+  ///
+  /// A selectable that forwards a synthesized event to its children should
+  /// keep the forwarded event synthesized.
+  ///
+  /// Defaults to false.
+  final bool synthesized;
 }
 
 /// Extends the start or end of the selection by a given [TextGranularity].
