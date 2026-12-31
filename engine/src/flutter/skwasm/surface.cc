@@ -104,8 +104,9 @@ void Skwasm::Surface::SetCallbackHandler(CallbackHandler* callback_handler) {
 }
 
 void Skwasm::Surface::Dispose() {
+  // Release the GL resources and remove the context loss listener on the
+  // raster thread. The main thread may still have replies for this surface.
   ReleaseContext();
-  delete this;
 }
 
 void Skwasm::Surface::ReleaseContext() {
@@ -499,6 +500,11 @@ SKWASM_EXPORT void surface_destroy(Skwasm::Surface* surface) {
 SKWASM_EXPORT void surface_dispose(Skwasm::Surface* surface) {
   // This should be called directly only on the worker
   surface->Dispose();
+}
+
+SKWASM_EXPORT void surface_onDisposed(Skwasm::Surface* surface) {
+  assert(emscripten_is_main_browser_thread());
+  delete surface;
 }
 
 SKWASM_EXPORT void surface_setResourceCacheLimitBytes(Skwasm::Surface* surface,
