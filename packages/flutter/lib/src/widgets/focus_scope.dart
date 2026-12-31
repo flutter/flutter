@@ -633,8 +633,9 @@ class _FocusState extends State<Focus> {
     // is moved to a different part of the tree (via global key) it should
     // retain its focus state. That's why we temporarily park it on the root
     // focus node (via reparent) until it either gets moved to a different part
-    // of the tree (via didChangeDependencies) or until it is disposed.
-    _focusAttachment?.reparent();
+    // of the tree (via didChangeDependencies) or until it is disposed. The
+    // old inherited focus scope is still available during State.deactivate.
+    _focusAttachment?.reparent(parent: context.owner!.focusManager.rootScope);
     _didAutofocus = false;
   }
 
