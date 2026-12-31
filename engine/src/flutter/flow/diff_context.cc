@@ -4,6 +4,7 @@
 
 #include "flutter/flow/diff_context.h"
 
+#include "flutter/common/graphics/texture.h"
 #include "flutter/flow/layers/layer.h"
 #include "flutter/flow/raster_cache_util.h"
 
@@ -13,13 +14,19 @@ DiffContext::DiffContext(DlISize frame_size,
                          PaintRegionMap& this_frame_paint_region_map,
                          const PaintRegionMap& last_frame_paint_region_map,
                          bool has_raster_cache,
-                         bool impeller_enabled)
+                         bool impeller_enabled,
+                         TextureFrameMap& this_frame_texture_frame_map,
+                         const TextureFrameMap& last_frame_texture_frame_map,
+                         TextureRegistry* texture_registry)
     : rects_(std::make_shared<std::vector<DlRect>>()),
       frame_size_(frame_size),
       this_frame_paint_region_map_(this_frame_paint_region_map),
       last_frame_paint_region_map_(last_frame_paint_region_map),
       has_raster_cache_(has_raster_cache),
-      impeller_enabled_(impeller_enabled) {}
+      impeller_enabled_(impeller_enabled),
+      this_frame_texture_frame_map_(this_frame_texture_frame_map),
+      last_frame_texture_frame_map_(last_frame_texture_frame_map),
+      texture_registry_(texture_registry) {}
 
 void DiffContext::BeginSubtree() {
   state_stack_.push_back(state_);
@@ -252,6 +259,39 @@ PaintRegion DiffContext::GetOldLayerPaintRegion(const Layer* layer) const {
     // layer with zero sized parent clip (these layers are not diffed)
     return PaintRegion();
   }
+}
+
+std::optional<uint64_t> DiffContext::GetTextureFrameId(
+    int64_t texture_id) const {
+  if (!texture_registry_) {
+    return std::nullopt;
+  }
+  std::shared_ptr<Texture> texture = texture_registry_->GetTexture(texture_id);
+  if (!texture) {
+    return std::nullopt;
+  }
+  return texture->GetFrameId();
+}
+
+void DiffContext::SetLayerTextureFrame(const Layer* layer, int64_t texture_id) {
+  std::optional<uint64_t> frame_id = GetTextureFrameId(texture_id);
+  if (frame_id.has_value()) {
+    this_frame_texture_frame_map_[layer->unique_id()] = frame_id.value();
+  }
+}
+
+bool DiffContext::IsOldLayerTextureFrameCurrent(const Layer* layer,
+                                                int64_t texture_id) const {
+  std::optional<uint64_t> frame_id = GetTextureFrameId(texture_id);
+  if (!frame_id.has_value()) {
+    return false;
+  }
+  TextureFrameMap::const_iterator old_frame =
+      last_frame_texture_frame_map_.find(layer->unique_id());
+  // Frame identifiers are unique across textures: an old layer that painted
+  // another texture never matches.
+  return old_frame != last_frame_texture_frame_map_.end() &&
+         old_frame->second == frame_id.value();
 }
 
 void DiffContext::Statistics::LogStatistics() {

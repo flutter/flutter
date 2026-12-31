@@ -40,11 +40,16 @@ class EmbedderExternalTextureMetal : public flutter::Texture {
   void MarkNewFrameAvailable() override;
 
   // |flutter::Texture|
+  std::optional<uint64_t> GetFrameId() const override;
+
+  // |flutter::Texture|
   void OnTextureUnregistered() override;
 
  private:
   const ExternalTextureCallback& external_texture_callback_;
   sk_sp<DlImage> last_image_;
+  // The frame of |last_image_|, renewed by |MarkNewFrameAvailable|.
+  uint64_t frame_id_ = NextFrameId();
 
   sk_sp<DlImage> ResolveTexture(int64_t texture_id,
                                 GrDirectContext* context,

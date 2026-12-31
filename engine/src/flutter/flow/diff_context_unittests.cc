@@ -62,7 +62,8 @@ TEST_F(DiffContextTest, DisjointDamage) {
   // damage = DiffLayerTree(t2, t1, DlIRect(), 0, 0);
 
   DiffContext dc(frame_size, t2.paint_region_map(), t1.paint_region_map(), true,
-                 false);
+                 false, t2.texture_frame_map(), t1.texture_frame_map(),
+                 /*texture_registry=*/nullptr);
   t2.root()->Diff(&dc, t1.root());
   auto damage = dc.ComputeDamage(DlIRect(), 0, 0);
   EXPECT_EQ(damage.frame_damage, DlIRect());

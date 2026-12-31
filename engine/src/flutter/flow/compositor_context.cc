@@ -13,13 +13,19 @@ namespace flutter {
 std::optional<DlRect> FrameDamage::ComputeClipRect(
     flutter::LayerTree& layer_tree,
     bool has_raster_cache,
-    bool impeller_enabled) {
+    bool impeller_enabled,
+    TextureRegistry* texture_registry) {
   if (layer_tree.root_layer()) {
     PaintRegionMap empty_paint_region_map;
+    TextureFrameMap empty_texture_frame_map;
     DiffContext context(layer_tree.frame_size(), layer_tree.paint_region_map(),
                         prev_layer_tree_ ? prev_layer_tree_->paint_region_map()
                                          : empty_paint_region_map,
-                        has_raster_cache, impeller_enabled);
+                        has_raster_cache, impeller_enabled,
+                        layer_tree.texture_frame_map(),
+                        prev_layer_tree_ ? prev_layer_tree_->texture_frame_map()
+                                         : empty_texture_frame_map,
+                        texture_registry);
     context.PushCullRect(DlRect::MakeSize(layer_tree.frame_size()));
     {
       DiffContext::AutoSubtreeRestore subtree(&context);
@@ -119,8 +125,9 @@ RasterStatus CompositorContext::ScopedFrame::Raster(
 
   std::optional<DlRect> clip_rect;
   if (frame_damage) {
-    clip_rect = frame_damage->ComputeClipRect(layer_tree, !ignore_raster_cache,
-                                              !gr_context_);
+    clip_rect = frame_damage->ComputeClipRect(
+        layer_tree, !ignore_raster_cache, !gr_context_,
+        context_.texture_registry().get());
 
     if (aiks_context_ &&
         !ShouldPerformPartialRepaint(clip_rect, layer_tree.frame_size())) {

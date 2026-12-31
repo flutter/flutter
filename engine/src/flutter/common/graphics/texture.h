@@ -5,7 +5,9 @@
 #ifndef FLUTTER_COMMON_GRAPHICS_TEXTURE_H_
 #define FLUTTER_COMMON_GRAPHICS_TEXTURE_H_
 
+#include <cstdint>
 #include <map>
+#include <optional>
 
 #include "flutter/display_list/dl_canvas.h"
 #include "flutter/fml/macros.h"
@@ -58,7 +60,21 @@ class Texture : public ContextListener {
   // Called on raster thread.
   virtual void OnTextureUnregistered() = 0;
 
+  // The frame the texture presents, for a texture that presents the same
+  // frame until |MarkNewFrameAvailable|: its layers are only damaged when the
+  // frame changes. Identifiers are unique across textures.
+  //
+  // std::nullopt (the default) for a texture that may change on any paint:
+  // its layers are damaged on every frame.
+  //
+  // Called on raster thread.
+  virtual std::optional<uint64_t> GetFrameId() const { return std::nullopt; }
+
   int64_t Id() { return id_; }
+
+ protected:
+  // A frame identifier no texture has used yet, for |GetFrameId|.
+  static uint64_t NextFrameId();
 
  private:
   int64_t id_;
