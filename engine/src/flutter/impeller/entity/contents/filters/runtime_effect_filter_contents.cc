@@ -5,6 +5,7 @@
 #include "impeller/entity/contents/filters/runtime_effect_filter_contents.h"
 
 #include <cstring>
+#include <limits>
 #include <optional>
 
 #include "impeller/base/validation.h"
@@ -31,6 +32,12 @@ void RuntimeEffectFilterContents::SetTextureInputs(
   texture_inputs_ = std::move(texture_inputs);
 }
 
+void RuntimeEffectFilterContents::SetRenderingMode(
+    Entity::RenderingMode rendering_mode) {
+  rendering_mode_ = rendering_mode;
+  FilterContents::SetRenderingMode(rendering_mode);
+}
+
 // |FilterContents|
 std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
     const FilterInput::Vector& inputs,
@@ -43,13 +50,60 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
     return std::nullopt;
   }
 
-  std::optional<Snapshot> input_snapshot =
-      inputs[0]->GetSnapshot("RuntimeEffectContents", renderer, entity);
+  // Where the texture begins that the runtime effect gets, if the input has to
+  // be rasterized again.
+  Point rasterized_origin(entity.GetTransform().m[12],
+                          entity.GetTransform().m[13]);
+
+  // Only the part of the input that is visible is kept then. So the input
+  // doesn't have to render anything else, for example a blur of the whole
+  // screen.
+  Rect rasterized_area = coverage;
+  std::optional<Rect> maybe_input_coverage =
+      inputs[0]->GetCoverageToRasterize(renderer, entity);
+  bool should_rasterize = maybe_input_coverage.has_value();
+  std::optional<Rect> coverage_limit;
+  std::optional<Rect> coverage_without_padding;
+  if (maybe_input_coverage.has_value()) {
+    if (coverage_hint.has_value()) {
+      std::optional<Rect> visible_area = coverage.Intersection(*coverage_hint);
+      if (!visible_area.has_value()) {
+        return std::nullopt;
+      }
+      rasterized_area = visible_area.value();
+    }
+    coverage_limit = rasterized_area;
+  } else if (rendering_mode_ != Entity::RenderingMode::kDirect) {
+    // Other filters over a blur draw it into a texture of their own, together
+    // with its padding. They can leave out the padding, so that it doesn't have
+    // to be removed afterwards. A draw call keeps it, because the soft edge of
+    // the blur is in there.
+    coverage_without_padding = inputs[0]->GetCoverageWithoutPadding(entity);
+    if (coverage_without_padding.has_value()) {
+      coverage_limit = Rect::MakeLTRB(coverage_without_padding->GetLeft(),
+                                      coverage_without_padding->GetTop(),
+                                      std::numeric_limits<Scalar>::max(),
+                                      std::numeric_limits<Scalar>::max());
+    }
+  }
+
+  std::optional<Snapshot> input_snapshot = inputs[0]->GetSnapshot(
+      "RuntimeEffectContents", renderer, entity, coverage_limit);
   if (!input_snapshot.has_value()) {
     return std::nullopt;
   }
 
-  std::optional<Rect> maybe_input_coverage = input_snapshot->GetCoverage();
+  if (coverage_without_padding.has_value() &&
+      input_snapshot->transform.IsTranslationOnly() &&
+      !input_snapshot->ShouldRasterizeForRuntimeEffects()) {
+    // The padding is still there if the texture begins somewhere else.
+    rasterized_origin = coverage_without_padding->GetOrigin();
+    should_rasterize =
+        input_snapshot->transform != Matrix::MakeTranslation(rasterized_origin);
+  }
+  if (!maybe_input_coverage.has_value()) {
+    maybe_input_coverage = input_snapshot->GetCoverage();
+  }
   if (!maybe_input_coverage.has_value()) {
     return std::nullopt;
   }
@@ -67,15 +121,13 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
   // rounding errors and add an offset. Said another way; ideally we would skip
   // this branch for the unit test `ComposePaintRuntimeOuter`, but do it for
   // `ComposeBackdropRuntimeOuterBlurInner`.
-  if (input_snapshot->ShouldRasterizeForRuntimeEffects()) {
-    Vector2 entity_offset =
-        Vector2(entity.GetTransform().m[12], entity.GetTransform().m[13]);
+  if (should_rasterize || input_snapshot->ShouldRasterizeForRuntimeEffects()) {
     Matrix inverse = input_snapshot->transform.Invert();
     Quad quad = inverse.Transform(Quad{
-        coverage.GetLeftTop(),     //
-        coverage.GetRightTop(),    //
-        coverage.GetLeftBottom(),  //
-        coverage.GetRightBottom()  //
+        rasterized_area.GetLeftTop(),     //
+        rasterized_area.GetRightTop(),    //
+        rasterized_area.GetLeftBottom(),  //
+        rasterized_area.GetRightBottom()  //
     });
     TextureContents texture_contents;
     texture_contents.SetTexture(input_snapshot->texture);
@@ -83,7 +135,7 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
         Rect::MakePointBounds(quad.begin(), quad.end());
     if (bounds.has_value()) {
       texture_contents.SetSourceRect(bounds.value());
-      texture_contents.SetDestinationRect(coverage);
+      texture_contents.SetDestinationRect(rasterized_area);
       texture_contents.SetStencilEnabled(false);
       texture_contents.SetSamplerDescriptor(input_snapshot->sampler_descriptor);
 
@@ -96,7 +148,7 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
             return texture_contents.Render(renderer, entity, pass);
           },
           [maybe_input_coverage,
-           entity_offset](const Entity& entity) -> std::optional<Rect> {
+           rasterized_origin](const Entity& entity) -> std::optional<Rect> {
             Rect coverage = maybe_input_coverage.value();
             // The LT values come from the offset of the clip rect, that creates
             // the clipping effect on the content that will be rendered from
@@ -110,7 +162,7 @@ std::optional<Entity> RuntimeEffectFilterContents::RenderFilter(
             // cause the fragment shader's rendering to deform because the
             // magic width/height values sent to the fragment shader don't take
             // the rasterized image's size into account.
-            return Rect::MakeLTRB(entity_offset.x, entity_offset.y,
+            return Rect::MakeLTRB(rasterized_origin.x, rasterized_origin.y,
                                   coverage.GetRight(), coverage.GetBottom());
           });
 
