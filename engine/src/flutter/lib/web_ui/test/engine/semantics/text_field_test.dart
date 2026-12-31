@@ -1126,6 +1126,115 @@ void testMain() {
       expect(dormantForms[form.formIdentifier], form);
     });
 
+    // See https://github.com/flutter/flutter/issues/196974
+    test('keeps a dormant autofill of the refocused field', () async {
+      final (form: EngineAutofillForm form, textField: SemanticTextField textField) =
+          activateGroup();
+
+      // The connection closes: the focused field is demoted to a synthetic
+      // placeholder and the form goes dormant.
+      strategy.disable();
+
+      // A password manager fills the dormant form.
+      final placeholder = form.elements['field1']! as DomHTMLInputElement;
+      placeholder.value = 'user@example.com';
+
+      // The user focuses the username field again. The new connection builds a
+      // new form for the same group. The framework value is still ''.
+      final List<Map<String, Object?>> fields = _autofillFields(
+        <String>['username', 'password'],
+        <String>['field1', 'field2'],
+      );
+      final focusedMap = fields.first['autofill']! as Map<String, Object?>;
+      final EngineAutofillForm wakeForm = EngineAutofillForm.fromFrameworkMessage(
+        kImplicitViewId,
+        focusedMap,
+        fields,
+      )!;
+      expect(wakeForm.formIdentifier, form.formIdentifier);
+      final changes = <EditingState?>[];
+      strategy.enable(
+        InputConfiguration(
+          viewId: kImplicitViewId,
+          autofill: AutofillInfo.fromFrameworkMessage(focusedMap),
+          autofillGroup: wakeForm,
+        ),
+        onChange: (EditingState? editingState, _) => changes.add(editingState),
+        onAction: (_) {},
+      );
+      createTextFieldSemantics(value: '', isFocused: true);
+      // The dormant autofill is reported in a microtask.
+      await Future<void>.delayed(Duration.zero);
+
+      expect((textField.editableElement as DomHTMLInputElement).value, 'user@example.com');
+      expect(changes.last?.text, 'user@example.com');
+    });
+
+    // See https://github.com/flutter/flutter/issues/196974
+    test('keeps a forwarded sibling autofill when the same field is reactivated', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      try {
+        final (form: EngineAutofillForm form, textField: SemanticTextField textField) =
+            activateGroup();
+
+        // The browser autofills the non-focused password field and the value
+        // is forwarded to the framework.
+        final password = form.elements['field2']! as DomHTMLInputElement;
+        password.value = 'p4ssw0rd';
+        password.dispatchEvent(createDomEvent('Event', 'input'));
+        expect(
+          spy.messages.where((m) => m.methodName == 'TextInputClient.updateEditingStateWithTag'),
+          hasLength(1),
+        );
+
+        // The focused field's element is detached while the connection stays
+        // open, so the form goes dormant.
+        strategy.deactivate(textField);
+        expect(dormantForms[form.formIdentifier], same(form));
+
+        // The field is activated again. The form is built again with
+        // `copyWith` from the connection's config, whose password value ('')
+        // is older than the forwarded autofill.
+        strategy.activate(textField);
+        final EngineAutofillForm wakeForm = strategy.inputConfiguration.autofillGroup!;
+        expect(wakeForm, isNot(same(form)));
+        expect(wakeForm.formIdentifier, form.formIdentifier);
+
+        // The stale framework value must not clear the autofill.
+        expect(wakeForm.elements['field2'], same(password));
+        expect(password.value, 'p4ssw0rd');
+      } finally {
+        spy.tearDown();
+      }
+    });
+
+    // See https://github.com/flutter/flutter/issues/196974
+    test('keeps a dormant autofill of a field typed in before it was reactivated', () async {
+      final (form: EngineAutofillForm form, textField: SemanticTextField textField) =
+          activateGroup();
+      final editable = textField.editableElement as DomHTMLInputElement;
+
+      // The user types, so the framework holds 'abc'. The connection's config
+      // still holds the value from `TextInput.setClient` ('').
+      editable.value = 'abc';
+      editable.dispatchEvent(createDomEvent('Event', 'input'));
+      expect(strategy.lastEditingState?.text, 'abc');
+
+      // The element is detached while the connection stays open, and a
+      // password manager fills the dormant form.
+      strategy.deactivate(textField);
+      final placeholder = form.elements['field1']! as DomHTMLInputElement;
+      expect(placeholder.value, 'abc');
+      placeholder.value = 'user@example.com';
+
+      strategy.activate(textField);
+      // The dormant autofill is reported in a microtask.
+      await Future<void>.delayed(Duration.zero);
+
+      expect(editable.value, 'user@example.com');
+      expect(strategy.lastEditingState?.text, 'user@example.com');
+    });
+
     // See https://github.com/flutter/flutter/issues/195174
     test('hides synthetic autofill elements from assistive technology', () {
       final (form: EngineAutofillForm form, textField: SemanticTextField textField) =
