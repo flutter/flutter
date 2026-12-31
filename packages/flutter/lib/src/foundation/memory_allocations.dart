@@ -94,14 +94,6 @@ class ObjectDisposed extends ObjectEvent {
 }
 
 /// An interface for listening to object lifecycle events.
-@Deprecated(
-  'Use `FlutterMemoryAllocations` instead. '
-  'The class `MemoryAllocations` will be introduced in a pure Dart library. '
-  'This feature was deprecated after v3.18.0-18.0.pre.',
-)
-typedef MemoryAllocations = FlutterMemoryAllocations;
-
-/// An interface for listening to object lifecycle events.
 ///
 /// If [kFlutterMemoryAllocationsEnabled] is true,
 /// [FlutterMemoryAllocations] listens to creation and disposal events
