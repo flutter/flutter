@@ -258,7 +258,7 @@ void main() {
       200.0,
       warnIfMissed: false,
     ); // hitting the debugger);
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(tester.getTopLeft(find.byKey(childKey)).dy, equals(-480.0));
 
@@ -268,7 +268,7 @@ void main() {
       200.0,
       warnIfMissed: false,
     ); // hitting the debugger);
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(tester.getTopLeft(find.byKey(childKey)).dy, equals(-480.0));
 
@@ -278,7 +278,7 @@ void main() {
       200.0,
       warnIfMissed: false,
     ); // hitting the debugger);
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(tester.getTopLeft(find.byKey(childKey)).dy, equals(-480.0));
 
@@ -288,7 +288,7 @@ void main() {
       200.0,
       warnIfMissed: false,
     ); // hitting the debugger);
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(tester.getTopLeft(find.byKey(childKey)).dy, equals(0.0));
   });

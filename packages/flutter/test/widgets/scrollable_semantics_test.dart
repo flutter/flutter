@@ -1263,6 +1263,10 @@ void main() {
             .id,
         SemanticsAction.scrollUp,
       );
+      // Perform the whole scroll in a single frame, so that the last item is
+      // only laid out after it.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
 
       expect(controller.offset, 120.0);
@@ -1469,11 +1473,6 @@ void main() {
         ),
       );
       expect(controller.position.maxScrollExtent, 300.0);
-
-      // The content shrinks in the same frame as the semantic scroll.
-      updateState(() {
-        trailingHeight = 150.0;
-      });
       tester.binding.pipelineOwner.semanticsOwner!.performAction(
         semantics
             .nodesWith(
@@ -1483,8 +1482,13 @@ void main() {
             .id,
         SemanticsAction.scrollUp,
       );
-      expect(controller.offset, 300.0);
       await tester.pump();
+      // The content shrinks in the same frame as the semantic scroll.
+      updateState(() {
+        trailingHeight = 150.0;
+      });
+      // Perform the whole scroll in this frame.
+      await tester.pump(const Duration(milliseconds: 300));
 
       // Lands on the new max extent without bouncing back to it.
       expect(controller.position.maxScrollExtent, 150.0);
@@ -1527,12 +1531,6 @@ void main() {
         ),
       );
       expect(controller.position.minScrollExtent, -300.0);
-
-      // The content before the center shrinks in the same frame as the
-      // semantic scroll.
-      updateState(() {
-        leadingHeight = 100.0;
-      });
       tester.binding.pipelineOwner.semanticsOwner!.performAction(
         semantics
             .nodesWith(
@@ -1546,8 +1544,14 @@ void main() {
             .id,
         SemanticsAction.scrollDown,
       );
-      expect(controller.offset, -300.0);
       await tester.pump();
+      // The content before the center shrinks in the same frame as the
+      // semantic scroll.
+      updateState(() {
+        leadingHeight = 100.0;
+      });
+      // Perform the whole scroll in this frame.
+      await tester.pump(const Duration(milliseconds: 300));
 
       // Lands on the new min extent without bouncing back to it.
       expect(controller.position.minScrollExtent, -100.0);
@@ -1616,7 +1620,11 @@ void main() {
           )
           .single
           .id;
-
+      tester.binding.pipelineOwner.semanticsOwner!.performAction(
+        scrollableId,
+        SemanticsAction.scrollDown,
+      );
+      await tester.pump();
       // The first item grows while it is not laid out, so the sliver corrects
       // the scroll offset once the semantic scroll brings it back. The content
       // after it shrinks in the same frame.
@@ -1624,12 +1632,8 @@ void main() {
         item0Height = 1100.0;
         middleHeight = 50.0;
       });
-      tester.binding.pipelineOwner.semanticsOwner!.performAction(
-        scrollableId,
-        SemanticsAction.scrollDown,
-      );
-      expect(controller.offset, 0.0);
-      await tester.pump();
+      // Perform the whole scroll in this frame.
+      await tester.pump(const Duration(milliseconds: 300));
 
       expect(controller.position.maxScrollExtent, 940.0);
       expect(controller.offset, 940.0);
@@ -1679,6 +1683,8 @@ void main() {
             .id,
         SemanticsAction.scrollUp,
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
       expect(controller.offset, 300.0);
 
       // A pointer drag takes over before the next frame, and the content
@@ -1825,6 +1831,467 @@ void main() {
 
     semantics.dispose();
   });
+
+  testWidgets('scrolling by a semantics action animates the scroll offset', (
+    WidgetTester tester,
+  ) async {
+    final semantics = SemanticsTester(tester);
+    final controller = ScrollController();
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: ListView(
+          controller: controller,
+          children: List<Widget>.generate(80, (int i) => Text('$i')),
+        ),
+      ),
+    );
+
+    expect(controller.offset, 0.0);
+
+    // 80% of the 600px tall viewport.
+    const expectedOffset = 480.0;
+
+    final SemanticsNode scrollable = findNodeWithAction(
+      tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!,
+      SemanticsAction.scrollUp,
+    )!;
+    tester.binding.pipelineOwner.semanticsOwner!.performAction(
+      scrollable.id,
+      SemanticsAction.scrollUp,
+    );
+
+    // The scroll offset is animated instead of jumping to its destination.
+    await tester.pump();
+    expect(controller.offset, 0.0);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(controller.offset, greaterThan(0.0));
+    expect(controller.offset, lessThan(expectedOffset));
+
+    await tester.pumpAndSettle();
+    expect(controller.offset, expectedOffset);
+
+    tester.binding.pipelineOwner.semanticsOwner!.performAction(
+      scrollable.id,
+      SemanticsAction.scrollDown,
+    );
+    await tester.pump();
+    expect(controller.offset, expectedOffset);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(controller.offset, lessThan(expectedOffset));
+    expect(controller.offset, greaterThan(0.0));
+
+    await tester.pumpAndSettle();
+    expect(controller.offset, 0.0);
+
+    semantics.dispose();
+  });
+
+  for (final Axis axis in Axis.values) {
+    for (final reverse in <bool>[false, true]) {
+      for (final TextDirection textDirection in TextDirection.values) {
+        testWidgets('semantics scrolling respects $axis, reverse=$reverse, $textDirection', (
+          WidgetTester tester,
+        ) async {
+          final semantics = SemanticsTester(tester);
+          final controller = ScrollController();
+          addTearDown(controller.dispose);
+          final reversed =
+              reverse != (axis == Axis.horizontal && textDirection == TextDirection.rtl);
+          final SemanticsAction action = switch (axis) {
+            Axis.vertical => reversed ? SemanticsAction.scrollDown : SemanticsAction.scrollUp,
+            Axis.horizontal => reversed ? SemanticsAction.scrollRight : SemanticsAction.scrollLeft,
+          };
+          await tester.pumpWidget(
+            Directionality(
+              textDirection: textDirection,
+              child: ListView(
+                controller: controller,
+                scrollDirection: axis,
+                reverse: reverse,
+                itemExtent: 100.0,
+                children: List<Widget>.generate(20, (int i) => Text('$i')),
+              ),
+            ),
+          );
+          final SemanticsNode scrollable = findNodeWithAction(
+            tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!,
+            action,
+          )!;
+          tester.binding.pipelineOwner.semanticsOwner!.performAction(scrollable.id, action);
+          await tester.pump();
+          expect(controller.offset, 0.0);
+          await tester.pump(const Duration(milliseconds: 50));
+          final double expectedOffset = controller.position.viewportDimension * 0.8;
+          expect(controller.offset, greaterThan(0.0));
+          expect(controller.offset, lessThan(expectedOffset));
+          await tester.pumpAndSettle();
+          expect(controller.offset, expectedOffset);
+          final SemanticsAction oppositeAction = switch (action) {
+            SemanticsAction.scrollUp => SemanticsAction.scrollDown,
+            SemanticsAction.scrollDown => SemanticsAction.scrollUp,
+            SemanticsAction.scrollLeft => SemanticsAction.scrollRight,
+            _ => SemanticsAction.scrollLeft,
+          };
+          tester.binding.pipelineOwner.semanticsOwner!.performAction(scrollable.id, oppositeAction);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(controller.offset, greaterThan(0.0));
+          expect(controller.offset, lessThan(expectedOffset));
+          await tester.pumpAndSettle();
+          expect(controller.offset, 0.0);
+          semantics.dispose();
+        });
+      }
+    }
+  }
+
+  group('animated semantic scroll', () {
+    Future<void> pumpList(
+      WidgetTester tester,
+      ScrollController controller, {
+      ScrollPhysics? physics,
+      NotificationListenerCallback<ScrollNotification>? onNotification,
+    }) {
+      return tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: onNotification,
+            child: ListView(
+              controller: controller,
+              physics: physics,
+              itemExtent: 100.0,
+              children: List<Widget>.generate(40, (int i) => Text('$i')),
+            ),
+          ),
+        ),
+      );
+    }
+
+    void performAction(WidgetTester tester, SemanticsAction action) {
+      final SemanticsOwner owner = tester.binding.pipelineOwner.semanticsOwner!;
+      owner.performAction(findNodeWithAction(owner.rootSemanticsNode!, action)!.id, action);
+    }
+
+    testWidgets('is a single drag', (WidgetTester tester) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final notifications = <ScrollNotification>[];
+      await pumpList(
+        tester,
+        controller,
+        onNotification: (ScrollNotification notification) {
+          notifications.add(notification);
+          return false;
+        },
+      );
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pumpAndSettle();
+
+      expect(notifications.whereType<ScrollStartNotification>().single.dragDetails, isNotNull);
+      expect(notifications.whereType<ScrollEndNotification>(), hasLength(1));
+      final Iterable<ScrollUpdateNotification> updates = notifications
+          .whereType<ScrollUpdateNotification>();
+      expect(updates.length, greaterThan(1));
+      expect(
+        updates.every((ScrollUpdateNotification update) => update.dragDetails != null),
+        isTrue,
+      );
+      expect(controller.offset, moreOrLessEquals(480.0));
+      semantics.dispose();
+    });
+
+    testWidgets('scrolls the full distance of each action when they overlap', (
+      WidgetTester tester,
+    ) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpList(tester, controller);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pumpAndSettle();
+      expect(controller.offset, moreOrLessEquals(960.0));
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      performAction(tester, SemanticsAction.scrollDown);
+      await tester.pumpAndSettle();
+      expect(controller.offset, moreOrLessEquals(960.0));
+      semantics.dispose();
+    });
+
+    testWidgets('reaches content that is laid out during the scroll', (WidgetTester tester) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: ListView.builder(
+            controller: controller,
+            cacheExtent: 0.0,
+            itemCount: 9,
+            itemBuilder: (BuildContext context, int index) {
+              return SizedBox(height: index < 8 ? 80.0 : 800.0, child: Text('Item $index'));
+            },
+          ),
+        ),
+      );
+      // The last item is not laid out yet, so its extent is underestimated.
+      expect(controller.position.maxScrollExtent, 120.0);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pumpAndSettle();
+      expect(controller.offset, moreOrLessEquals(480.0));
+      semantics.dispose();
+    });
+
+    testWidgets('stays in range when the content shrinks while it is at the edge', (
+      WidgetTester tester,
+    ) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Future<void> pumpContent(double height, Duration duration) => tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: SingleChildScrollView(
+            controller: controller,
+            physics: const BouncingScrollPhysics(),
+            child: SizedBox(height: height),
+          ),
+        ),
+        duration: duration,
+      );
+      await pumpContent(900.0, Duration.zero);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 230));
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(controller.offset, 300.0);
+
+      await pumpContent(750.0, const Duration(milliseconds: 20));
+      expect(controller.position.maxScrollExtent, 150.0);
+      expect(controller.offset, 150.0);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 150.0);
+      semantics.dispose();
+    });
+
+    testWidgets('stops when a pointer takes over', (WidgetTester tester) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpList(tester, controller);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final double offset = controller.offset;
+      expect(offset, greaterThan(0.0));
+
+      final TestGesture gesture = await tester.startGesture(const Offset(400.0, 300.0));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(controller.offset, offset);
+      await gesture.moveBy(const Offset(0.0, -20.0));
+      await gesture.moveBy(const Offset(0.0, -30.0));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(controller.offset, greaterThan(offset));
+      expect(controller.offset, lessThanOrEqualTo(offset + 50.0));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      semantics.dispose();
+    });
+
+    testWidgets('stops when the position is moved by its controller', (WidgetTester tester) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpList(tester, controller);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      controller.jumpTo(1000.0);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 1000.0);
+
+      // The next action works as usual.
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pumpAndSettle();
+      expect(controller.offset, moreOrLessEquals(1480.0));
+      semantics.dispose();
+    });
+
+    testWidgets('stops when a listener moves the position during the scroll', (
+      WidgetTester tester,
+    ) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpList(tester, controller);
+
+      var jumped = false;
+      controller.addListener(() {
+        if (!jumped && controller.offset > 100.0) {
+          jumped = true;
+          controller.jumpTo(1000.0);
+        }
+      });
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pumpAndSettle();
+      expect(jumped, isTrue);
+      expect(controller.offset, 1000.0);
+      semantics.dispose();
+    });
+
+    testWidgets('stops when dragging is disabled', (WidgetTester tester) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpList(tester, controller);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final double offset = controller.offset;
+      await pumpList(tester, controller, physics: const NeverScrollableScrollPhysics());
+      await tester.pumpAndSettle();
+      expect(controller.offset, offset);
+      semantics.dispose();
+    });
+
+    testWidgets('can be disposed', (WidgetTester tester) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await pumpList(tester, controller);
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+
+    testWidgets('moves the outer and inner positions of a NestedScrollView', (
+      WidgetTester tester,
+    ) async {
+      final semantics = SemanticsTester(tester);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: NestedScrollView(
+            controller: controller,
+            headerSliverBuilder: (BuildContext context, bool innerBoxIsScrolled) => <Widget>[
+              const SliverToBoxAdapter(child: SizedBox(height: 200.0)),
+            ],
+            body: ListView(
+              itemExtent: 100.0,
+              children: List<Widget>.generate(40, (int i) => Text('$i')),
+            ),
+          ),
+        ),
+      );
+      final ScrollPosition inner = tester
+          .state<NestedScrollViewState>(find.byType(NestedScrollView))
+          .innerController
+          .position;
+
+      performAction(tester, SemanticsAction.scrollUp);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      // The header scrolls away first.
+      expect(controller.offset, inExclusiveRange(0.0, 200.0));
+      expect(inner.pixels, 0.0);
+
+      await tester.pumpAndSettle();
+      expect(controller.offset, moreOrLessEquals(200.0));
+      expect(controller.offset + inner.pixels, moreOrLessEquals(480.0));
+      semantics.dispose();
+    });
+
+    for (final DiagonalDragBehavior behavior in DiagonalDragBehavior.values) {
+      testWidgets('scrolls a TwoDimensionalScrollable with $behavior', (WidgetTester tester) async {
+        final semantics = SemanticsTester(tester);
+        final horizontal = ScrollController();
+        final vertical = ScrollController();
+        addTearDown(horizontal.dispose);
+        addTearDown(vertical.dispose);
+        // A 4000 by 4000 table in an 800 by 600 viewport.
+        final delegate = TwoDimensionalChildBuilderDelegate(
+          maxXIndex: 19,
+          maxYIndex: 19,
+          builder: (BuildContext context, ChildVicinity vicinity) {
+            return const SizedBox.square(dimension: 200.0);
+          },
+        );
+        addTearDown(delegate.dispose);
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SimpleBuilderTableView(
+              diagonalDragBehavior: behavior,
+              horizontalDetails: ScrollableDetails.horizontal(controller: horizontal),
+              verticalDetails: ScrollableDetails.vertical(controller: vertical),
+              delegate: delegate,
+            ),
+          ),
+        );
+        Future<void> performTableAction(SemanticsAction action) async {
+          if (behavior != DiagonalDragBehavior.none) {
+            // The pan gesture recognizer of the vertical scrollable handles
+            // both axes.
+            tester
+                .state<RawGestureDetectorState>(find.byType(RawGestureDetector).first)
+                .replaceSemanticsActions(<SemanticsAction>{
+                  SemanticsAction.scrollUp,
+                  SemanticsAction.scrollLeft,
+                });
+            await tester.pump(Duration.zero);
+          }
+          performAction(tester, action);
+        }
+
+        await performTableAction(SemanticsAction.scrollLeft);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(horizontal.offset, inExclusiveRange(0.0, 640.0));
+        // A second action, on the other axis, does not cut the first one short.
+        await performTableAction(SemanticsAction.scrollUp);
+        await tester.pumpAndSettle();
+        expect(horizontal.offset, moreOrLessEquals(640.0));
+        expect(vertical.offset, moreOrLessEquals(480.0));
+
+        // A pointer takes over from the replay.
+        await performTableAction(SemanticsAction.scrollLeft);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final double offset = horizontal.offset;
+        final TestGesture gesture = await tester.startGesture(const Offset(400.0, 300.0));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(horizontal.offset, offset);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        semantics.dispose();
+      });
+    }
+  });
 }
 
 Future<void> flingUp(WidgetTester tester, {int repetitions = 1}) =>
@@ -1901,4 +2368,16 @@ class _NoDimensionsDuringSemanticsScrollPosition extends ScrollPositionWithSingl
     _useRealDimensionsForLayout = false;
     return result;
   }
+}
+
+SemanticsNode? findNodeWithAction(SemanticsNode node, SemanticsAction action) {
+  if (node.getSemanticsData().hasAction(action)) {
+    return node;
+  }
+  SemanticsNode? result;
+  node.visitChildren((SemanticsNode child) {
+    result ??= findNodeWithAction(child, action);
+    return result == null;
+  });
+  return result;
 }
