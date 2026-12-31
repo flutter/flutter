@@ -677,6 +677,18 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
     return NO;
   }
 
+  NSNumber* enableMergedPlatformUIThread =
+      [[NSBundle mainBundle] objectForInfoDictionaryKey:@"FLTEnableMergedPlatformUIThread"];
+  if (enableMergedPlatformUIThread != nil) {
+    FML_CHECK(enableMergedPlatformUIThread.boolValue)
+        << "FLTEnableMergedPlatformUIThread=false is no longer allowed.\n"
+           "\n"
+           "To turn on merged threads, remove the FLTEnableMergedPlatformUIThread key from your "
+           "macos/Runner/Info.plist file.\n"
+           "\n"
+           "See https://github.com/flutter/flutter/issues/150525 for more details.";
+  }
+
   [self addInternalPlugins];
 
   // The first argument of argv is required to be the executable name.
@@ -751,41 +763,18 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
   }
   flutterArguments.enable_wide_gamut = enableWideGamut;
 
-  BOOL mergedPlatformUIThread = YES;
-  NSNumber* enableMergedPlatformUIThread =
-      [[NSBundle mainBundle] objectForInfoDictionaryKey:@"FLTEnableMergedPlatformUIThread"];
-  if (enableMergedPlatformUIThread != nil) {
-    mergedPlatformUIThread = enableMergedPlatformUIThread.boolValue;
-  }
-
-  if (!mergedPlatformUIThread) {
-    NSLog(@"Warning: Merged threads is disabled. Running Flutter without merged threads is "
-           "deprecated and will be unsupported in a future release.\n"
-           "\n"
-           "To turn on merged threads, update your macos/Runner/Info.plist file:\n"
-           "\n"
-           "  <key>FLTEnableMergedPlatformUIThread</key>\n"
-           "  <true/>\n"
-           "\n"
-           "If you disabled merged threads to work around an issue, please report it here: "
-           "https://github.com/flutter/flutter/issues/150525.");
-  }
-
   // The task description needs to be created separately for platform task
   // runner and UI task runner because each one has their own __bridge_retained
   // engine user data.
   FlutterTaskRunnerDescription platformTaskRunnerDescription =
       [self createPlatformThreadTaskDescription];
-  std::optional<FlutterTaskRunnerDescription> uiTaskRunnerDescription;
-  if (mergedPlatformUIThread) {
-    uiTaskRunnerDescription = [self createPlatformThreadTaskDescription];
-  }
+  FlutterTaskRunnerDescription uiTaskRunnerDescription = [self createPlatformThreadTaskDescription];
 
   const FlutterCustomTaskRunners custom_task_runners = {
       .struct_size = sizeof(FlutterCustomTaskRunners),
       .platform_task_runner = &platformTaskRunnerDescription,
       .thread_priority_setter = SetThreadPriority,
-      .ui_task_runner = uiTaskRunnerDescription ? &uiTaskRunnerDescription.value() : nullptr,
+      .ui_task_runner = &uiTaskRunnerDescription,
   };
   flutterArguments.custom_task_runners = &custom_task_runners;
 
