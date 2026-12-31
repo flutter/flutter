@@ -1675,14 +1675,14 @@ abstract class DefaultTextEditingStrategy
     _setStaticStyleAttributes(activeDomElement);
     style?.applyToDomElement(activeDomElement);
 
-    if (!hasAutofillGroup) {
+    if (!hasAutofillGroup && !hasPendingTapFocus) {
       // If there is an Autofill Group the `FormElement`, it will be appended to the
       // DOM later, when the first location information arrived.
       // Otherwise, on Blink based Desktop browsers, the autofill menu appears
       // on top left of the screen.
       _insertEditingElementInView(activeDomElement, inputConfig.viewId);
-      _appendedToForm = false;
     }
+    _appendedToForm = false;
 
     initializeElementPlacement();
 
@@ -1861,7 +1861,11 @@ abstract class DefaultTextEditingStrategy
     if (editingState.text != previousText) {
       resetComposition();
     }
-    lastEditingState!.applyToDomElement(domElement);
+    if (hasPendingTapFocus) {
+      lastEditingState!.applyTextToDomElement(domElement);
+    } else {
+      lastEditingState!.applyToDomElement(domElement);
+    }
   }
 
   void placeElement() {
@@ -2070,10 +2074,16 @@ abstract class DefaultTextEditingStrategy
       setEditingState(lastEditingState);
     }
 
-    // Re-focuses after setting editing state.
-    moveFocusToActiveDomElement();
+    if (!hasPendingTapFocus) {
+      // Re-focuses after setting editing state.
+      moveFocusToActiveDomElement();
 
-    // Restore the internal scroll position.
+      // Restore the internal scroll position.
+      _restoreScrollTop();
+    }
+  }
+
+  void _restoreScrollTop() {
     if (geometry != null && lastEditingState != null) {
       final key = '${geometry!.hashCode}_${lastEditingState!.text.hashCode}';
       activeDomElement.scrollTop = _preservedScrollTops.remove(key) ?? 0.0;
@@ -2124,6 +2134,13 @@ abstract class DefaultTextEditingStrategy
   void moveFocusToActiveDomElement() {
     activeDomElement.focusWithoutScroll();
   }
+
+  /// Whether attaching or focusing the element is currently deferred to `click`.
+  bool get hasPendingTapFocus => false;
+
+  void handleViewClick(int viewId, DomEvent event) {}
+
+  void handleShowWhileEditing() {}
 }
 
 /// IOS/Safari behaviour for text editing.
@@ -2166,6 +2183,15 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   /// * [_delayBeforePlacement] which controls how long to wait before
   ///   positioning the input field.
   bool _canPosition = true;
+  bool _pendingTapFocus = false;
+  bool _isRefocusing = false;
+
+  @override
+  bool get hasPendingTapFocus => _pendingTapFocus;
+
+  Timer? _pendingTapFocusScheduleTimer;
+  Timer? _pendingTapFocusFallbackTimer;
+  static const Duration _tapClickFallbackTimeout = Duration(milliseconds: 350);
 
   @override
   void initializeTextEditing(
@@ -2174,24 +2200,41 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
     required OnActionCallback onAction,
   }) {
     super.initializeTextEditing(inputConfig, onChange: onChange, onAction: onAction);
-    if (hasAutofillGroup) {
+    if (hasAutofillGroup && !hasPendingTapFocus) {
       placeForm();
     }
   }
 
   @override
+  void enable(
+    InputConfiguration inputConfig, {
+    required OnChangeCallback onChange,
+    required OnActionCallback onAction,
+  }) {
+    // Prepare off-tree during `pointerup` so WebKit still dispatches `click`.
+    final bool deferToClick = owner.isPendingTouchTapForView(inputConfig.viewId);
+    _pendingTapFocus = deferToClick;
+    super.enable(inputConfig, onChange: onChange, onAction: onAction);
+    if (deferToClick) {
+      _schedulePendingTapFocus();
+    }
+  }
+
+  @override
   void initializeElementPlacement() {
-    /// Position the element outside of the page before focusing on it. This is
-    /// useful for not triggering a scroll when iOS virtual keyboard is
-    /// coming up.
-    activeDomElement.style.transform = 'translate(${offScreenOffset}px, ${offScreenOffset}px)';
+    // Park on-screen at (0, 0) 1x1: iOS 27 refuses to show the keyboard for
+    // off-screen inputs, while top-left stays above the keyboard (no scroll jump).
+    activeDomElement.style
+      ..transform = 'translate(0px, 0px)'
+      ..width = '1px'
+      ..height = '1px';
 
     _canPosition = false;
   }
 
   @override
   void addEventHandlers() {
-    if (inputConfiguration.autofillGroup != null) {
+    if (inputConfiguration.autofillGroup != null && _appendedToForm) {
       subscriptions.addAll(inputConfiguration.autofillGroup!.addInputEventListeners());
     }
 
@@ -2250,10 +2293,106 @@ class IOSTextEditingStrategy extends GloballyPositionedTextEditingStrategy {
   }
 
   @override
+  void handleChange(DomEvent event) {
+    if (!_pendingTapFocus) {
+      super.handleChange(event);
+    }
+  }
+
+  @override
+  void handleBlur(DomEvent event) {
+    if (!_isRefocusing) {
+      super.handleBlur(event);
+    }
+  }
+
+  @override
+  void handleShowWhileEditing() {
+    if (isEnabled && owner.isPendingTouchTapForView(inputConfiguration.viewId)) {
+      _schedulePendingTapFocus();
+    }
+  }
+
+  @override
+  void handleViewClick(int viewId, DomEvent event) {
+    if (_pendingTapFocus && isEnabled && inputConfiguration.viewId == viewId) {
+      _completePendingTapFocus();
+    }
+  }
+
+  void _schedulePendingTapFocus() {
+    _cancelPendingTapFocus();
+    _pendingTapFocus = true;
+    // Install the fallback timer after `pointerup` ends so WebKit does not see
+    // a new long timer mid-touch.
+    _pendingTapFocusScheduleTimer = Timer(Duration.zero, () {
+      _pendingTapFocusScheduleTimer = null;
+      if (_pendingTapFocus) {
+        _pendingTapFocusFallbackTimer = Timer(_tapClickFallbackTimeout, _completePendingTapFocus);
+      }
+    });
+  }
+
+  void _cancelPendingTapFocus() {
+    _pendingTapFocus = false;
+    _pendingTapFocusScheduleTimer?.cancel();
+    _pendingTapFocusScheduleTimer = null;
+    _pendingTapFocusFallbackTimer?.cancel();
+    _pendingTapFocusFallbackTimer = null;
+  }
+
+  void _completePendingTapFocus() {
+    _cancelPendingTapFocus();
+    try {
+      if (!isEnabled || domElement == null) {
+        return;
+      }
+      if (hasAutofillGroup && !_appendedToForm) {
+        placeForm();
+        if (!isEnabled || domElement == null) {
+          return;
+        }
+        subscriptions.addAll(inputConfiguration.autofillGroup!.addInputEventListeners());
+      } else if (!(activeDomElement.isConnected ?? false)) {
+        _insertEditingElementInView(activeDomElement, inputConfiguration.viewId);
+        _appendedToForm = false;
+      }
+      if (_canPosition) {
+        initializeElementPlacement();
+      }
+      if (domDocument.activeElement == activeDomElement) {
+        // Bounce focus to the view root so WebKit treats focus() as fresh.
+        _isRefocusing = true;
+        try {
+          activeDomElementView?.dom.rootElement.focusWithoutScroll();
+        } finally {
+          _isRefocusing = false;
+        }
+        if (!isEnabled || domElement == null) {
+          return;
+        }
+      }
+      moveFocusToActiveDomElement();
+      if (!isEnabled || domElement == null) {
+        return;
+      }
+      if (lastEditingState != null && lastEditingState!.isValid) {
+        lastEditingState!.applyToDomElement(domElement);
+      }
+      _restoreScrollTop();
+      _schedulePlacement();
+    } finally {
+      owner.flushDeferredAfterPendingTapFocus();
+    }
+  }
+
+  @override
   void disable() {
+    _cancelPendingTapFocus();
     super.disable();
     _positionInputElementTimer?.cancel();
     _positionInputElementTimer = null;
+    owner.flushDeferredAfterPendingTapFocus();
   }
 
   /// On iOS long press works differently than a single tap.
@@ -2553,6 +2692,8 @@ class TextInputShow extends TextInputCommand {
   void run(HybridTextEditing textEditing) {
     if (!textEditing.isEditing) {
       textEditing._startEditing();
+    } else {
+      textEditing.strategy.handleShowWhileEditing();
     }
   }
 }
@@ -2877,6 +3018,52 @@ class HybridTextEditing {
   static const String textEditingClass = 'flt-text-editing';
 
   int? _clientId;
+  int? _pendingTouchTapViewId;
+  Timer? _pendingTouchTapClearTimer;
+  final List<ui.VoidCallback> _deferredAfterPendingTapFocus = <ui.VoidCallback>[];
+
+  void beginPendingTouchTap(int viewId) {
+    _pendingTouchTapViewId = viewId;
+    _pendingTouchTapClearTimer?.cancel();
+    _pendingTouchTapClearTimer = Timer(Duration.zero, _clearPendingTouchTap);
+  }
+
+  bool isPendingTouchTapForView(int viewId) => _pendingTouchTapViewId == viewId;
+  bool get hasPendingTapFocus => isEditing && strategy.hasPendingTapFocus;
+
+  void deferAfterPendingTapFocus(ui.VoidCallback callback) =>
+      _deferredAfterPendingTapFocus.add(callback);
+
+  void flushDeferredAfterPendingTapFocus() {
+    if (_deferredAfterPendingTapFocus.isEmpty) {
+      return;
+    }
+    final List<ui.VoidCallback> callbacks = _deferredAfterPendingTapFocus.toList();
+    _deferredAfterPendingTapFocus.clear();
+    for (final callback in callbacks) {
+      callback();
+    }
+  }
+
+  /// Handles a DOM `click` on [viewId] without initializing [strategy] when idle.
+  void handleViewClick(int viewId, DomEvent event) {
+    _clearPendingTouchTap();
+    if (isEditing) {
+      strategy.handleViewClick(viewId, event);
+    }
+  }
+
+  @visibleForTesting
+  void debugResetPendingTouchTap() {
+    _clearPendingTouchTap();
+    _deferredAfterPendingTapFocus.clear();
+  }
+
+  void _clearPendingTouchTap() {
+    _pendingTouchTapClearTimer?.cancel();
+    _pendingTouchTapClearTimer = null;
+    _pendingTouchTapViewId = null;
+  }
 
   /// Flag which shows if there is an ongoing editing.
   ///

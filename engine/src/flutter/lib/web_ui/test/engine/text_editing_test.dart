@@ -5037,6 +5037,261 @@ Future<void> testMain() async {
     });
   });
 
+  group('$IOSTextEditingStrategy touch-tap deferred focus', () {
+    late HybridTextEditing testTextEditing;
+    late IOSTextEditingStrategy strategy;
+    late int viewId;
+
+    setUp(() {
+      debugEmulateIosSafari = true;
+      viewId = EnginePlatformDispatcher.instance.implicitView!.viewId;
+      testTextEditing = HybridTextEditing();
+      strategy = IOSTextEditingStrategy(testTextEditing);
+      testTextEditing.debugTextEditingStrategyOverride = strategy;
+      testTextEditing.configuration = singlelineConfig;
+    });
+
+    tearDown(() {
+      testTextEditing.debugResetPendingTouchTap();
+      if (testTextEditing.isEditing) {
+        testTextEditing.stopEditing();
+      } else if (strategy.isEnabled) {
+        strategy.disable();
+      }
+      clearForms();
+      clearBackUpDomElementIfExists();
+      debugEmulateIosSafari = false;
+    });
+
+    void sendChannel(MethodCall call) {
+      testTextEditing.channel.handleTextInput(
+        const JSONMethodCodec().encodeMethodCall(call),
+        (_) {},
+      );
+    }
+
+    test('parks element on-screen at (0, 0) 1x1 before placement and moves to geometry', () async {
+      final geometry = EditableTextGeometry(
+        width: 200,
+        height: 30,
+        globalTransform: Matrix4.translationValues(24.0, 168.0, 0.0).storage,
+      );
+      strategy.updateElementPlacement(geometry);
+      strategy.enable(singlelineConfig, onChange: trackEditingState, onAction: trackInputAction);
+
+      expect(strategy.activeDomElement.style.transform, 'translate(0px, 0px)');
+      expect(strategy.activeDomElement.style.width, '1px');
+      expect(strategy.activeDomElement.style.height, '1px');
+      expect(domDocument.activeElement, strategy.activeDomElement);
+
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+
+      expect(strategy.activeDomElement.style.width, '200px');
+      expect(strategy.activeDomElement.style.height, '30px');
+      expect(strategy.activeDomElement.style.transform, 'matrix(1, 0, 0, 1, 24, 168)');
+    });
+
+    test(
+      'defers DOM attachment and focus until handleViewClick during pending touch tap',
+      () async {
+        testTextEditing.beginPendingTouchTap(viewId);
+
+        sendChannel(
+          MethodCall('TextInput.setClient', <dynamic>[
+            1,
+            createFlutterConfig('text', viewId: viewId, autofillEnabled: false),
+          ]),
+        );
+        sendChannel(
+          const MethodCall('TextInput.setEditingState', <String, dynamic>{
+            'text': 'hello',
+            'selectionBase': 1,
+            'selectionExtent': 4,
+            'composingBase': -1,
+            'composingExtent': -1,
+          }),
+        );
+        sendChannel(
+          configureSetSizeAndTransformMethodCall(
+            200,
+            30,
+            Matrix4.translationValues(24.0, 168.0, 0.0).storage.toList(),
+          ),
+        );
+        sendChannel(const MethodCall('TextInput.show'));
+
+        final input = strategy.domElement! as DomHTMLInputElement;
+        expect(strategy.hasPendingTapFocus, isTrue);
+        expect(input.isConnected, isFalse);
+        expect(domDocument.activeElement, isNot(input));
+        expect(input.value, 'hello');
+
+        testTextEditing.handleViewClick(viewId, createDomEvent('MouseEvent', 'click'));
+
+        expect(strategy.hasPendingTapFocus, isFalse);
+        expect(input.isConnected, isTrue);
+        expect(domDocument.activeElement, input);
+        expect(input.value, 'hello');
+        expect(input.selectionStart, 1);
+        expect(input.selectionEnd, 4);
+        expect(input.style.transform, 'translate(0px, 0px)');
+
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(input.style.width, '200px');
+        expect(input.style.height, '30px');
+        expect(input.style.transform, 'matrix(1, 0, 0, 1, 24, 168)');
+      },
+    );
+
+    test('defers autofill form placement and listeners until handleViewClick', () {
+      final spy = PlatformMessagesSpy()..setUp();
+      addTearDown(spy.tearDown);
+
+      testTextEditing.beginPendingTouchTap(viewId);
+
+      final Map<String, dynamic> autofillConfig = createFlutterConfig(
+        'text',
+        viewId: viewId,
+        autofillHint: 'username',
+        autofillHintsForFields: <String>['username', 'password'],
+      );
+      sendChannel(MethodCall('TextInput.setClient', <dynamic>[1, autofillConfig]));
+      sendChannel(const MethodCall('TextInput.show'));
+
+      expect(strategy.hasPendingTapFocus, isTrue);
+      expect(strategy.appendedToForm, isFalse);
+      expect(defaultTextEditingRoot.querySelector('form'), isNull);
+
+      testTextEditing.handleViewClick(viewId, createDomEvent('MouseEvent', 'click'));
+
+      expect(strategy.hasPendingTapFocus, isFalse);
+      expect(strategy.appendedToForm, isTrue);
+      final DomElement? form = defaultTextEditingRoot.querySelector('form');
+      expect(form, isNotNull);
+      expect(domDocument.activeElement, strategy.activeDomElement);
+
+      final sibling =
+          strategy.inputConfiguration.autofillGroup!.elements['password']! as DomHTMLInputElement;
+      sibling.value = 'secret';
+      sibling.dispatchEvent(createDomEvent('Event', 'input'));
+
+      expect(
+        spy.messages.any(
+          (PlatformMessage m) =>
+              m.channel == 'flutter/textinput' &&
+              m.methodName == 'TextInputClient.updateEditingStateWithTag',
+        ),
+        isTrue,
+      );
+    });
+
+    test('falls back to attaching and focusing if click never arrives', () async {
+      testTextEditing.beginPendingTouchTap(viewId);
+
+      sendChannel(
+        MethodCall('TextInput.setClient', <dynamic>[
+          1,
+          createFlutterConfig('text', viewId: viewId, autofillEnabled: false),
+        ]),
+      );
+      sendChannel(const MethodCall('TextInput.show'));
+
+      final DomHTMLElement input = strategy.activeDomElement;
+      expect(strategy.hasPendingTapFocus, isTrue);
+      expect(input.isConnected, isFalse);
+
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+
+      expect(strategy.hasPendingTapFocus, isFalse);
+      expect(input.isConnected, isTrue);
+      expect(domDocument.activeElement, input);
+    });
+
+    test('cancels pending tap focus when hidden before click', () {
+      testTextEditing.beginPendingTouchTap(viewId);
+
+      sendChannel(
+        MethodCall('TextInput.setClient', <dynamic>[
+          1,
+          createFlutterConfig('text', viewId: viewId, autofillEnabled: false),
+        ]),
+      );
+      sendChannel(const MethodCall('TextInput.show'));
+      expect(strategy.hasPendingTapFocus, isTrue);
+
+      sendChannel(const MethodCall('TextInput.hide'));
+      expect(strategy.hasPendingTapFocus, isFalse);
+      expect(testTextEditing.isEditing, isFalse);
+
+      // Subsequent click is a no-op and does not throw or attach anything.
+      testTextEditing.handleViewClick(viewId, createDomEvent('MouseEvent', 'click'));
+      expect(testTextEditing.isEditing, isFalse);
+      expect(strategy.domElement, isNull);
+    });
+
+    test(
+      'defers re-focus to handleViewClick when TextInput.show arrives while already editing',
+      () async {
+        sendChannel(
+          MethodCall('TextInput.setClient', <dynamic>[
+            1,
+            createFlutterConfig('text', viewId: viewId, autofillEnabled: false),
+          ]),
+        );
+        sendChannel(
+          configureSetSizeAndTransformMethodCall(
+            200,
+            30,
+            Matrix4.translationValues(24.0, 168.0, 0.0).storage.toList(),
+          ),
+        );
+        sendChannel(const MethodCall('TextInput.show'));
+        // Wait for initial autofocus placement onto the field rect.
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+
+        final DomHTMLElement input = strategy.activeDomElement;
+        expect(input.style.width, '200px');
+        expect(strategy.hasPendingTapFocus, isFalse);
+
+        var focusEvents = 0;
+        final DomEventListener listener = createDomEventListener((DomEvent _) {
+          focusEvents++;
+        });
+        input.addEventListener('focus', listener);
+        addTearDown(() => input.removeEventListener('focus', listener));
+
+        testTextEditing.beginPendingTouchTap(viewId);
+        sendChannel(const MethodCall('TextInput.show'));
+        expect(strategy.hasPendingTapFocus, isTrue);
+        expect(focusEvents, 0);
+
+        testTextEditing.handleViewClick(viewId, createDomEvent('MouseEvent', 'click'));
+
+        expect(strategy.hasPendingTapFocus, isFalse);
+        expect(domDocument.activeElement, input);
+        expect(focusEvents, 1);
+        expect(input.style.transform, 'translate(0px, 0px)');
+
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(input.style.width, '200px');
+      },
+    );
+
+    test('attaches and focuses immediately when no pending touch tap is active', () {
+      sendChannel(
+        MethodCall('TextInput.setClient', <dynamic>[
+          1,
+          createFlutterConfig('text', viewId: viewId, autofillEnabled: false),
+        ]),
+      );
+      sendChannel(const MethodCall('TextInput.show'));
+
+      expect(strategy.hasPendingTapFocus, isFalse);
+      expect(strategy.activeDomElement.isConnected, isTrue);
+      expect(domDocument.activeElement, strategy.activeDomElement);
+    });
+  });
+
   group('$DefaultTextEditingStrategy non-iOS font size', () {
     test('does not seed 16px before a framework style arrives', () {
       final testTextEditing = HybridTextEditing();

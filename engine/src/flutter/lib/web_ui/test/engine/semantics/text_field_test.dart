@@ -1539,6 +1539,78 @@ void _testIosMinimumFontSize() {
 
       expect(textField.editableElement.style.fontSize, '24px');
     });
+
+    test('handleViewClick focuses activeDomElement when enabled during pending touch tap', () {
+      final int viewId = EnginePlatformDispatcher.instance.implicitView!.viewId;
+      final DomElement rootElement =
+          EnginePlatformDispatcher.instance.implicitView!.dom.rootElement;
+      final DomHTMLInputElement input = createDomHTMLInputElement();
+      rootElement.append(input);
+      addTearDown(() {
+        input.remove();
+        testTextEditing.debugResetPendingTouchTap();
+      });
+
+      testTextEditing.beginPendingTouchTap(viewId);
+      strategy.enable(singlelineConfig, onChange: (_, _) {}, onAction: (_) {});
+      strategy.domElement = input;
+      strategy.initializeTextEditing(singlelineConfig);
+
+      rootElement.setAttribute('tabindex', '-1');
+      rootElement.focusWithoutScroll();
+      expect(domDocument.activeElement, rootElement);
+
+      // A click targeting the editable element itself is ignored and preserves
+      // the pending tap flag.
+      final DomEvent inputClick = createDomMouseEvent('click', <String, Object>{'bubbles': true});
+      input.dispatchEvent(inputClick);
+      strategy.handleViewClick(viewId, inputClick);
+      expect(domDocument.activeElement, rootElement);
+
+      // A click targeting rootElement focuses activeDomElement and consumes the
+      // pending tap flag.
+      final DomEvent rootClick = createDomMouseEvent('click', <String, Object>{'bubbles': true});
+      rootElement.dispatchEvent(rootClick);
+      strategy.handleViewClick(viewId, rootClick);
+      expect(domDocument.activeElement, input);
+
+      // A subsequent click with no pending tap focus is a no-op.
+      rootElement.focusWithoutScroll();
+      strategy.handleViewClick(viewId, rootClick);
+      expect(domDocument.activeElement, rootElement);
+    });
+
+    test('handleViewClick bounces focus cleanly without deactivating when already focused', () {
+      final int viewId = EnginePlatformDispatcher.instance.implicitView!.viewId;
+      final DomElement rootElement =
+          EnginePlatformDispatcher.instance.implicitView!.dom.rootElement;
+      rootElement.setAttribute('tabindex', '-1');
+      addTearDown(testTextEditing.debugResetPendingTouchTap);
+
+      testTextEditing.beginPendingTouchTap(viewId);
+      strategy.enable(singlelineConfig, onChange: (_, _) {}, onAction: (_) {});
+      final SemanticsObject node = createTextFieldSemantics(value: 'hello', isFocused: true);
+      final textField = node.semanticRole! as SemanticTextField;
+
+      expect(domDocument.activeElement, textField.editableElement);
+      expect(strategy.isEnabled, isTrue);
+
+      var focusEvents = 0;
+      final DomEventListener listener = createDomEventListener((DomEvent _) {
+        focusEvents++;
+      });
+      textField.editableElement.addEventListener('focus', listener);
+      addTearDown(() => textField.editableElement.removeEventListener('focus', listener));
+
+      final DomEvent rootClick = createDomMouseEvent('click', <String, Object>{'bubbles': true});
+      rootElement.dispatchEvent(rootClick);
+      strategy.handleViewClick(viewId, rootClick);
+
+      expect(focusEvents, 1);
+      expect(domDocument.activeElement, textField.editableElement);
+      expect(strategy.isEnabled, isTrue);
+      expect(strategy.activeTextField, textField);
+    });
   });
 
   group('$SemanticTextField non-iOS font size', () {

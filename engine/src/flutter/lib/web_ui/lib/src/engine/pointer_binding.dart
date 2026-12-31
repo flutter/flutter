@@ -19,6 +19,7 @@ import 'platform_dispatcher.dart';
 import 'pointer_binding/event_position_helper.dart';
 import 'pointer_converter.dart';
 import 'semantics.dart';
+import 'text_editing/text_editing.dart';
 import 'view_embedder/embedding_strategy/full_page_embedding_strategy.dart';
 import 'window.dart';
 
@@ -144,6 +145,8 @@ class PointerBinding {
   static void debugResetGlobalState() {
     clickDebouncer.reset();
     PointerDataConverter.globalPointerState.reset();
+    // ignore: invalid_use_of_visible_for_testing_member
+    textEditing.debugResetPendingTouchTap();
   }
 
   SafariPointerEventWorkaround? _safariWorkaround;
@@ -1328,6 +1331,16 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
         _removePointerIfUnhoverable(event);
         if (details != null) {
           _convertEventsToPointerData(data: pointerData, event: event, details: details);
+          final DomEventTarget? target = event.target;
+          final bool isEditableTarget =
+              target != null &&
+              (target.isA<DomHTMLInputElement>() || target.isA<DomHTMLTextAreaElement>());
+          if (isIosSafari &&
+              event.pointerType == 'touch' &&
+              details.change == ui.PointerChange.up &&
+              !isEditableTarget) {
+            textEditing.beginPendingTouchTap(_view.viewId);
+          }
           _callback(event, pointerData);
         }
       }
@@ -1389,6 +1402,21 @@ class _PointerAdapter extends _BaseAdapter with _WheelEventListenerMixin {
     _addWheelEventListener((DomEvent event) {
       _handleWheelEvent(event);
     });
+
+    if (isIosSafari) {
+      // Bypass [addEventListener] so clicks do not increment semantics
+      // activation attempts, while keeping `<flutter-view>` clickable on WebKit
+      // and delivering the `click` gesture for deferred text-input focus.
+      _listeners.add(
+        Listener.register(
+          event: 'click',
+          target: _viewTarget,
+          handler: (DomEvent event) {
+            textEditing.handleViewClick(_view.viewId, event);
+          },
+        ),
+      );
+    }
   }
 
   /// Cancels touch pointers that the browser stopped reporting mid-gesture.

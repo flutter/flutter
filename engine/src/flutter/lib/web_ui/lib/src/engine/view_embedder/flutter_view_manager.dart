@@ -138,7 +138,15 @@ class FlutterViewManager {
     element.addEventListener('focus', focusListener);
     return Future<void>(() {
       element.removeEventListener('focus', focusListener);
-      if (refocused) {
+      if (refocused || textEditing.isActiveTextEditingElement(element)) {
+        return;
+      }
+      if (textEditing.hasPendingTapFocus) {
+        textEditing.deferAfterPendingTapFocus(() {
+          if (!textEditing.isActiveTextEditingElement(element)) {
+            _transferFocusToViewRoot(element);
+          }
+        });
         return;
       }
       _transferFocusToViewRoot(element);
@@ -153,7 +161,13 @@ class FlutterViewManager {
   ///
   /// There's a synchronous version of this method: [safeRemoveSync].
   Future<void> safeRemove(DomElement element) {
-    return Future<void>(() => safeRemoveSync(element));
+    return Future<void>(() {
+      if (textEditing.hasPendingTapFocus) {
+        textEditing.deferAfterPendingTapFocus(() => safeRemoveSync(element));
+        return;
+      }
+      safeRemoveSync(element);
+    });
   }
 
   /// Synchronously removes [element] after transferring its focus to its
