@@ -117,7 +117,7 @@ std::shared_ptr<fml::ManualResetWaitableEvent> SubmitSwapchainCommandBuffer(
     return absl::OkStatus();
   };
   auto status = context.GetFenceWaiter()->AddFence(
-      std::move(fence_result.value), submit_callback, [state]() {
+      std::move(fence_result.value), submit_callback, [state](bool) {
         state->submission.Complete();
         state->event.Signal();
       });

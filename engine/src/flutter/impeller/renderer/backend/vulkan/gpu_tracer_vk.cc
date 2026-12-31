@@ -215,7 +215,7 @@ void GPUTracerVK::ReleaseCommandBufferOnFence(const ContextVK& context,
     *probe_slot_ptr = cmd_buffer_vk.ReleaseGPUProbe();
     return absl::OkStatus();
   };
-  auto completion_callback = [probe_slot = std::move(probe_slot)]() {};
+  auto completion_callback = [probe_slot = std::move(probe_slot)](bool) {};
   auto add_status = context.GetFenceWaiter()->AddFence(
       std::move(fence), submit_callback, std::move(completion_callback));
   if (!add_status.ok()) {
