@@ -2076,6 +2076,7 @@ final class _ModeScopedArtifactService extends ArtifactService {
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
     Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
     return <ArtifactDependency>[
       ArtifactDependency.local(
@@ -2177,6 +2178,7 @@ final class _AssembleCustomArtifactService extends ArtifactService {
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
     Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
     return <ArtifactDependency>[
       ArtifactDependency.local(

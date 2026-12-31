@@ -405,6 +405,7 @@ final class _ArtifactAwareArtifactService extends ArtifactService {
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
     Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
     return <ArtifactDependency>[
       ArtifactDependency.local(

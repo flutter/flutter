@@ -18,6 +18,7 @@ final class LinuxArtifactService extends ArtifactService {
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
     Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
     return <ArtifactDependency>[
       for (final ArtifactDependency artifact in _artifacts)

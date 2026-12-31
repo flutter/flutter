@@ -22,6 +22,7 @@ import 'package:flutter_tools/src/experimental/extension_artifact_manager.dart';
 import 'package:flutter_tools/src/experimental/extension_discovery.dart';
 import 'package:flutter_tools/src/experimental/extension_manager.dart';
 import 'package:flutter_tools/src/features.dart';
+import 'package:flutter_tools/src/version.dart';
 import 'package:flutter_tools_core/flutter_tools_core.dart';
 import 'package:flutter_tools_extension/flutter_tools_extension.dart';
 import 'package:flutter_tools_extension_linux_prototype/flutter_tools_extension_linux_prototype.dart';
@@ -36,11 +37,17 @@ import '../../src/fake_process_manager.dart';
 import '../../src/fakes.dart';
 
 final class _FakeArtifactService extends ArtifactService {
-  _FakeArtifactService(this.artifacts, {this.targetPlatformsObserver, this.buildModesObserver});
+  _FakeArtifactService(
+    this.artifacts, {
+    this.targetPlatformsObserver,
+    this.buildModesObserver,
+    this.engineVersionsObserver,
+  });
 
   final List<ArtifactDependency> artifacts;
   final SendPort? targetPlatformsObserver;
   final SendPort? buildModesObserver;
+  final SendPort? engineVersionsObserver;
 
   @override
   Future<List<ArtifactDependency>> listRequiredArtifacts({
@@ -48,9 +55,14 @@ final class _FakeArtifactService extends ArtifactService {
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
     Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
     targetPlatformsObserver?.send(targetPlatforms?.toList());
     buildModesObserver?.send(buildModes?.map((BuildMode m) => m.cliName).toList());
+    engineVersionsObserver?.send(<String, String?>{
+      'engineVersion': engineVersion,
+      'engineGitRevision': engineGitRevision,
+    });
     return <ArtifactDependency>[
       for (final ArtifactDependency artifact in artifacts)
         if (artifact.matchesPlatforms(
@@ -74,6 +86,7 @@ final class _ThrowingArtifactService extends ArtifactService {
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
     Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
     throw ToolExtensionException(errorMessage);
   }
@@ -82,6 +95,7 @@ final class _ThrowingArtifactService extends ArtifactService {
 ExtensionEntryPoint _createArtifactEntryPoint({
   List<ArtifactDependency> artifacts = const <ArtifactDependency>[],
   SendPort? buildModesObserver,
+  SendPort? engineVersionsObserver,
   String extensionName = 'custom_ext',
   List<ToolExtensionService>? services,
   Set<String>? supportedPlatforms = const <String>{'linux'},
@@ -95,6 +109,7 @@ ExtensionEntryPoint _createArtifactEntryPoint({
             _FakeArtifactService(
               artifacts,
               buildModesObserver: buildModesObserver,
+              engineVersionsObserver: engineVersionsObserver,
               targetPlatformsObserver: targetPlatformsObserver,
             ),
           ],
@@ -143,10 +158,12 @@ void main() {
       SendPort? buildModesObserver,
       Cache? cache,
       Directory? cacheDir,
+      SendPort? engineVersionsObserver,
       List<ExtensionEntryPoint>? entryPoints,
       String extensionName = 'custom_ext',
       FeatureFlags? featureFlags,
       FileSystem? fileSystem,
+      FlutterVersion? flutterVersion,
       HttpClient? httpClient,
       FeatureFlags? managerFeatureFlags,
       OperatingSystemUtils? os,
@@ -162,6 +179,7 @@ void main() {
             _createArtifactEntryPoint(
               artifacts: artifacts ?? const <ArtifactDependency>[],
               buildModesObserver: buildModesObserver,
+              engineVersionsObserver: engineVersionsObserver,
               extensionName: extensionName,
               services: services,
               targetPlatformsObserver: targetPlatformsObserver,
@@ -169,6 +187,7 @@ void main() {
           ];
       final toolContext = FakeToolContext(
         cache: cache,
+        flutterVersion: flutterVersion,
         fs: fileSystem ?? fs,
         logger: logger,
         os: os ?? osUtils,
@@ -303,6 +322,43 @@ void main() {
       expect(await artifactManager.ensureArtifactsDownloaded(extensionName: 'my_ext'), isEmpty);
       expect(manager.lastIncludeWorkspaceMembers, isFalse);
       expect(manager.lastRequiredServices, const <String>{ArtifactService.serviceNamespace});
+    });
+
+    test('passes both Cache.engineRevision as engineVersion and FlutterVersion.engineRevision as engineGitRevision', () async {
+      const contentHash = 'acceb75c6721eb600961771666b0c830499b127e';
+      const gitCommitSha = '27a5b50c6cc7e0150c5ee63e62bf2bf8c7e80a97';
+      final versionsPort = ReceivePort();
+      addTearDown(versionsPort.close);
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        cache: FakeCache(engineRevision: contentHash, fileSystem: fs),
+        engineVersionsObserver: versionsPort.sendPort,
+        flutterVersion: FakeFlutterVersion(
+          engineContentHash: contentHash,
+          engineRevision: gitCommitSha,
+        ),
+      ).artifactManager;
+
+      await artifactManager.ensureArtifactsDownloaded();
+      expect(await versionsPort.first, <String, String?>{
+        'engineVersion': contentHash,
+        'engineGitRevision': gitCommitSha,
+      });
+
+      // Empty revisions fall back to 'unknown' for engineVersion and omit engineGitRevision.
+      final emptyVersionsPort = ReceivePort();
+      addTearDown(emptyVersionsPort.close);
+      final ExtensionArtifactManager emptyVersionManager = createHarness(
+        cache: FakeCache(engineRevision: '   ', fileSystem: fs),
+        engineVersionsObserver: emptyVersionsPort.sendPort,
+        flutterVersion: FakeFlutterVersion(engineRevision: '   '),
+      ).artifactManager;
+
+      await emptyVersionManager.ensureArtifactsDownloaded();
+      expect(await emptyVersionsPort.first, <String, String?>{
+        'engineVersion': 'unknown',
+        'engineGitRevision': null,
+      });
     });
 
     test('downloads and verifies artifact by SHA-256 into content-addressed cache and skips on cache hit', () async {

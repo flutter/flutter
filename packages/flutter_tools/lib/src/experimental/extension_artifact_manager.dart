@@ -103,11 +103,21 @@ class ExtensionArtifactManager {
   /// concurrent artifact requests within the same process.
   final _inFlightDownloads = <String, Future<ResolvedExtensionArtifact>>{};
 
-  /// The current Flutter engine revision from the tool cache, or
-  /// [_defaultEngineVersion] (`'unknown'`) when the revision is empty.
+  /// The current Flutter content-aware engine hash from the tool cache
+  /// (`Cache.engineRevision`, matching `engineContentHash` in
+  /// `flutter --version --machine`), or [_defaultEngineVersion] (`'unknown'`)
+  /// when the revision is empty.
   String get _engineVersion {
     final String revision = _toolContext.cache.engineRevision.trim();
     return revision.isNotEmpty ? revision : _defaultEngineVersion;
+  }
+
+  /// The current Flutter engine Git commit SHA from
+  /// `FlutterVersion.engineRevision` (matching `engineRevision` in
+  /// `flutter --version --machine`), or `null` when unavailable or empty.
+  String? get _engineGitRevision {
+    final String revision = _toolContext.flutterVersion.engineRevision.trim();
+    return revision.isNotEmpty ? revision : null;
   }
 
   /// Returns the root shared content-addressed cache directory for tool extension artifacts.
@@ -219,6 +229,7 @@ class ExtensionArtifactManager {
 
     final HostPlatform currentHostPlatform = os.hostPlatform;
     final String engineVersion = _engineVersion;
+    final String? engineGitRevision = _engineGitRevision;
 
     final resolvedArtifacts = <String, ResolvedExtensionArtifact>{};
     final resolvedSpecificity = <String, int>{};
@@ -233,6 +244,7 @@ class ExtensionArtifactManager {
         ext,
         buildModes: buildModes,
         currentHostPlatform: currentHostPlatform,
+        engineGitRevision: engineGitRevision,
         engineVersion: engineVersion,
         failOnError: extensionName != null,
         logger: logger,
@@ -335,8 +347,9 @@ class ExtensionArtifactManager {
 
   /// Queries [ext] over JSON-RPC via [ArtifactService.listRequiredArtifactsMethod]
   /// for the list of [ArtifactDependency] descriptors required for the given
-  /// [engineVersion], [currentHostPlatform], optional [targetPlatforms], and
-  /// optional [buildModes].
+  /// [engineVersion] (content-aware engine hash), optional [engineGitRevision]
+  /// (engine Git commit SHA), [currentHostPlatform], optional [targetPlatforms],
+  /// and optional [buildModes].
   ///
   /// When [ArtifactService.listRequiredArtifacts] fails (including a
   /// [ToolExtensionException], RPC failure, or malformed payload), throws a
@@ -347,6 +360,7 @@ class ExtensionArtifactManager {
     ExtensionConnection ext, {
     required Set<BuildMode>? buildModes,
     required HostPlatform currentHostPlatform,
+    required String? engineGitRevision,
     required String engineVersion,
     required bool failOnError,
     required Logger logger,
@@ -357,6 +371,7 @@ class ExtensionArtifactManager {
         ArtifactService.listRequiredArtifactsMethod,
         params: <String, Object?>{
           ArtifactService.engineVersionParam: engineVersion,
+          ArtifactService.engineGitRevisionParam: ?engineGitRevision,
           ArtifactService.hostPlatformParam: currentHostPlatform.cliName,
           if (targetPlatforms != null)
             ArtifactService.targetPlatformsParam: targetPlatforms.toList(),

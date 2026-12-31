@@ -15,6 +15,7 @@ import 'package:json_rpc_2/json_rpc_2.dart' as json_rpc;
 import 'package:test/test.dart';
 
 const String _testEngineVersion = '0123456789abcdef0123456789abcdef01234567';
+const String _testEngineGitRevision = 'fedcba9876543210fedcba9876543210fedcba98';
 const String _testSha256 = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
 
 final class _TestArtifactService extends ArtifactService {
@@ -24,7 +25,9 @@ final class _TestArtifactService extends ArtifactService {
     required HostPlatform hostPlatform,
     Set<String>? targetPlatforms,
     Set<BuildMode>? buildModes,
+    String? engineGitRevision,
   }) async {
+    final String effectiveVersion = engineGitRevision ?? engineVersion;
     return <ArtifactDependency>[
       for (final String targetPlatform in targetPlatforms ?? const <String>{'default-target'})
         for (final BuildMode? mode in buildModes ?? const <BuildMode?>[null])
@@ -32,7 +35,7 @@ final class _TestArtifactService extends ArtifactService {
             name: 'test-artifact-${hostPlatform.cliName}-$targetPlatform',
             sha256: _testSha256,
             url: Uri.parse(
-              'https://example.com/$engineVersion/${hostPlatform.cliName}/$targetPlatform${mode != null ? '/${mode.cliName}' : ''}.zip',
+              'https://example.com/$effectiveVersion/${hostPlatform.cliName}/$targetPlatform${mode != null ? '/${mode.cliName}' : ''}.zip',
             ),
             buildMode: mode,
             hostPlatform: hostPlatform,
@@ -93,6 +96,7 @@ void main() {
         ArtifactService.listRequiredArtifactsMethod,
         params: <String, Object?>{
           ArtifactService.engineVersionParam: _testEngineVersion,
+          ArtifactService.engineGitRevisionParam: _testEngineGitRevision,
           ArtifactService.hostPlatformParam: 'freebsd-x64',
           ArtifactService.targetPlatformsParam: const <String>['freebsd-x64'],
           ArtifactService.buildModesParam: const <String>['debug', 'release'],
@@ -103,6 +107,10 @@ void main() {
       );
       expect(customHostDeps, hasLength(2));
       expect(customHostDeps.first.hostPlatform, HostPlatform('freebsd', .x64));
+      expect(
+        (customHostDeps.first as RemoteArtifactDependency).url.path,
+        startsWith('/$_testEngineGitRevision/'),
+      );
       expect(
         customHostDeps.map((ArtifactDependency d) => d.buildMode),
         unorderedEquals(<BuildMode>[BuildMode.debug, BuildMode.release]),
@@ -190,6 +198,42 @@ void main() {
             ArtifactService.engineVersionParam: _testEngineVersion,
             ArtifactService.hostPlatformParam: 'linux-x64',
             ArtifactService.buildModesParam: <String>['not-a-mode'],
+          },
+        ),
+        throwsA(
+          isA<json_rpc.RpcException>().having(
+            (json_rpc.RpcException e) => e.code,
+            'code',
+            error_code.INVALID_PARAMS,
+          ),
+        ),
+      );
+
+      await expectLater(
+        conn.sendRequest(
+          ArtifactService.listRequiredArtifactsMethod,
+          params: const <String, Object?>{
+            ArtifactService.engineVersionParam: _testEngineVersion,
+            ArtifactService.engineGitRevisionParam: '   ',
+            ArtifactService.hostPlatformParam: 'linux-x64',
+          },
+        ),
+        throwsA(
+          isA<json_rpc.RpcException>().having(
+            (json_rpc.RpcException e) => e.code,
+            'code',
+            error_code.INVALID_PARAMS,
+          ),
+        ),
+      );
+
+      await expectLater(
+        conn.sendRequest(
+          ArtifactService.listRequiredArtifactsMethod,
+          params: const <String, Object?>{
+            ArtifactService.engineVersionParam: _testEngineVersion,
+            ArtifactService.engineGitRevisionParam: 42,
+            ArtifactService.hostPlatformParam: 'linux-x64',
           },
         ),
         throwsA(
