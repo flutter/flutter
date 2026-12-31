@@ -822,6 +822,195 @@ TEST(TypographerTest, SubpixelGlyphHashIsConsistentWithEquality) {
       map.emplace(SubpixelGlyph(glyph_a, kSubpixel10, red_copy), 0u).second);
 }
 
+TEST(TypographerTest, ComputeDirtyRegionBoundsNewGlyphsOnly) {
+  GlyphAtlas atlas(GlyphAtlas::Type::kAlphaBitmap, /*initial_generation=*/0);
+  const ScaledFont scaled_font{
+      .font = Font(nullptr, Font::Metrics{}, AxisAlignment::kNone),
+      .scale = Rational(1, 1),
+  };
+  atlas.GetOrCreateFontGlyphAtlas(scaled_font);
+
+  auto make_pair = [&](uint16_t glyph_id) {
+    return FontGlyphPair{
+        scaled_font,
+        SubpixelGlyph(Glyph(glyph_id, Glyph::Type::kPath),
+                      SubpixelPosition::kSubpixel00, GlyphProperties{}),
+    };
+  };
+
+  std::vector<FontGlyphPair> pairs = {
+      make_pair(1), make_pair(2), make_pair(3), make_pair(4), make_pair(5),
+  };
+  // Old glyphs in top half [0, 1024).
+  atlas.AddTypefaceGlyphPositionAndBounds(
+      pairs[0], Rect::MakeXYWH(10, 10, 20, 20), Rect::MakeXYWH(0, 0, 20, 20));
+  atlas.AddTypefaceGlyphPositionAndBounds(
+      pairs[1], Rect::MakeXYWH(50, 10, 20, 20), Rect::MakeXYWH(0, 0, 20, 20));
+  // Newly grown glyphs in bottom half [1024, 2048), plus one empty whitespace
+  // glyph.
+  atlas.AddTypefaceGlyphPositionAndBounds(
+      pairs[2], Rect::MakeXYWH(10, 1030, 30, 40), Rect::MakeXYWH(0, 0, 30, 40));
+  atlas.AddTypefaceGlyphPositionAndBounds(pairs[3],
+                                          Rect::MakeXYWH(100, 1040, 20, 30),
+                                          Rect::MakeXYWH(0, 0, 20, 30));
+  atlas.AddTypefaceGlyphPositionAndBounds(pairs[4], Rect::MakeXYWH(0, 0, 0, 0),
+                                          Rect::MakeXYWH(0, 0, 0, 0));
+
+  std::optional<IRect> dirty = TypographerContextSkia::ComputeDirtyRegion(
+      atlas, pairs, /*start_index=*/2, /*end_index=*/5, ISize(4096, 2048));
+  ASSERT_TRUE(dirty.has_value());
+  // Expanded by 1px padding on each side around pairs[2] and pairs[3]:
+  // x: [10-1, 120+1] = [9, 121], y: [1030-1, 1070+1] = [1029, 1071].
+  EXPECT_EQ(dirty.value(), IRect::MakeLTRB(9, 1029, 121, 1071));
+
+  // Whitespace-only slice has no non-empty glyphs to upload.
+  std::optional<IRect> empty_dirty = TypographerContextSkia::ComputeDirtyRegion(
+      atlas, pairs, /*start_index=*/4, /*end_index=*/5, ISize(4096, 2048));
+  EXPECT_FALSE(empty_dirty.has_value());
+}
+
+TEST_P(TypographerTest,
+       SmallGlyphUploadReusesHostBufferWithoutOversizedStaging) {
+  auto context = TypographerContextSkia::Make();
+  auto atlas_context =
+      context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
+  auto data_host_buffer = HostBuffer::Create(
+      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
+      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
+  ASSERT_TRUE(context && context->IsValid());
+
+  SkFont sk_font = flutter::testing::CreateTestFontOfSize(12);
+  auto blob = SkTextBlob::MakeFromString("hello", sk_font);
+  ASSERT_TRUE(blob);
+
+  const uint8_t probe = 0;
+  // Measure probe-only cursor advance (including any alignment padding) so
+  // the assertion below isolates the actual glyph staging payload.
+  const BufferView control_a =
+      data_host_buffer->Emplace(&probe, sizeof(probe), /*align=*/1);
+  const BufferView control_b =
+      data_host_buffer->Emplace(&probe, sizeof(probe), /*align=*/1);
+  const size_t probe_only_delta =
+      control_b.GetRange().offset - control_a.GetRange().offset;
+
+  const BufferView before =
+      data_host_buffer->Emplace(&probe, sizeof(probe), /*align=*/1);
+  auto atlas =
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(blob));
+  const BufferView after =
+      data_host_buffer->Emplace(&probe, sizeof(probe), /*align=*/1);
+  const size_t upload_delta =
+      after.GetRange().offset - before.GetRange().offset;
+
+  ASSERT_NE(atlas, nullptr);
+  ASSERT_NE(atlas->GetTexture(), nullptr);
+  EXPECT_EQ(atlas->GetGlyphCount(), 4u);
+  // Uploading a small dirty region for "hello" enters the existing 1 MiB
+  // HostBuffer block rather than taking the >1 MiB one-off DeviceBuffer
+  // allocation path for the entire 4096x1024 (4 MiB) atlas.
+  EXPECT_EQ(data_host_buffer->GetStateForTest().total_buffer_count, 1u);
+  EXPECT_GT(upload_delta, probe_only_delta);
+  EXPECT_LT(upload_delta, 64u * 1024u);
+}
+
+TEST_P(TypographerTest,
+       AtlasGrowthRetainsOldGlyphsAndPlacesOverflowBelowOldRegion) {
+  if (GetBackend() == PlaygroundBackend::kOpenGLES ||
+      GetBackend() == PlaygroundBackend::kOpenGLESSDF) {
+    GTEST_SKIP() << "Atlas growth isn't supported for OpenGLES currently.";
+  }
+
+  auto data_host_buffer = HostBuffer::Create(
+      GetContext()->GetResourceAllocator(), GetContext()->GetIdleWaiter(),
+      GetContext()->GetCapabilities()->GetMinimumUniformAlignment());
+  auto context = TypographerContextSkia::Make();
+  auto atlas_context =
+      context->CreateGlyphAtlasContext(GlyphAtlas::Type::kAlphaBitmap);
+  ASSERT_TRUE(context && context->IsValid());
+
+  SkFont small_font = flutter::testing::CreateTestFontOfSize(12);
+  auto initial_blob = SkTextBlob::MakeFromString("A", small_font);
+  ASSERT_TRUE(initial_blob);
+  auto atlas =
+      CreateGlyphAtlas(*GetContext(), context.get(), *data_host_buffer,
+                       GlyphAtlas::Type::kAlphaBitmap, Matrix(), atlas_context,
+                       MakeTextFrameFromTextBlobSkia(initial_blob));
+  ASSERT_NE(atlas, nullptr);
+  ASSERT_NE(atlas->GetTexture(), nullptr);
+  const ISize initial_size = atlas->GetTexture()->GetSize();
+
+  std::optional<FontGlyphPair> initial_pair;
+  Rect initial_rect;
+  atlas->IterateGlyphs(
+      [&](const ScaledFont& sf, const SubpixelGlyph& g, const Rect& rect) {
+        initial_pair = FontGlyphPair{sf, g};
+        initial_rect = rect;
+        return false;
+      });
+  ASSERT_TRUE(initial_pair.has_value());
+
+  bool did_grow = false;
+  for (int i = 0; i < 64; i++) {
+    SkFont large_font = flutter::testing::CreateTestFontOfSize(50 + i);
+    auto large_blob =
+        SkTextBlob::MakeFromString("ABCDEFGHIJKLMNOPQRSTUVWXYZ", large_font);
+    ASSERT_TRUE(large_blob);
+    atlas = CreateGlyphAtlas(
+        *GetContext(), context.get(), *data_host_buffer,
+        GlyphAtlas::Type::kAlphaBitmap, Matrix::MakeScale({8.0f, 8.0f, 1.0f}),
+        atlas_context, MakeTextFrameFromTextBlobSkia(large_blob));
+    ASSERT_NE(atlas, nullptr);
+    ASSERT_NE(atlas->GetTexture(), nullptr);
+    if (atlas->GetTexture()->GetSize().height > initial_size.height) {
+      did_grow = true;
+      break;
+    }
+  }
+  ASSERT_TRUE(did_grow) << "Expected glyph atlas texture to grow.";
+
+  const ISize grown_size = atlas->GetTexture()->GetSize();
+  EXPECT_GT(grown_size.height, initial_size.height);
+
+  // Original cached glyph must still exist at its original position inside the
+  // top region copied from the previous texture.
+  auto retained = atlas->FindFontGlyphBounds(*initial_pair);
+  ASSERT_TRUE(retained.has_value());
+  EXPECT_EQ(retained->atlas_bounds, initial_rect);
+  EXPECT_LT(retained->atlas_bounds.GetBottom(),
+            static_cast<Scalar>(initial_size.height));
+
+  // Verify newly grown glyphs placed below initial_size.height produce a dirty
+  // region strictly disjoint from the old texture copy region [0, initial_h),
+  // and that all glyph rects remain in-bounds and non-overlapping.
+  std::vector<FontGlyphPair> overflow_pairs;
+  std::vector<Rect> all_rects;
+  const Rect grown_bounds = Rect::MakeSize(grown_size);
+  atlas->IterateGlyphs(
+      [&](const ScaledFont& sf, const SubpixelGlyph& g, const Rect& rect) {
+        all_rects.push_back(rect);
+        EXPECT_TRUE(grown_bounds.Contains(rect));
+        if (rect.GetTop() >= static_cast<Scalar>(initial_size.height)) {
+          overflow_pairs.push_back(FontGlyphPair{sf, g});
+        }
+        return true;
+      });
+  ASSERT_FALSE(overflow_pairs.empty());
+  for (size_t i = 0; i < all_rects.size(); i++) {
+    for (size_t j = i + 1; j < all_rects.size(); j++) {
+      EXPECT_FALSE(all_rects[i].IntersectsWithRect(all_rects[j]));
+    }
+  }
+
+  std::optional<IRect> overflow_dirty =
+      TypographerContextSkia::ComputeDirtyRegion(
+          *atlas, overflow_pairs, 0, overflow_pairs.size(), grown_size);
+  ASSERT_TRUE(overflow_dirty.has_value());
+  EXPECT_GE(overflow_dirty->GetY(), initial_size.height);
+  EXPECT_LE(overflow_dirty->GetBottom(), grown_size.height);
+}
+
 }  // namespace testing
 }  // namespace impeller
 
