@@ -18,6 +18,32 @@ const String _failureExcerpt = r'Expected: <false>\n  Actual: <true>';
 
 Future<void> main() async {
   group('Integration binding result', () {
+    test('when distinct tests share a name and one retries', () async {
+      final Map<String, dynamic>? results = await _runTest(
+        path.join('test', 'data', 'duplicate_name_test_script.dart'),
+      );
+
+      expect(results, hasLength(1));
+      expect(results, containsPair('same name', contains(_failureExcerpt)));
+    });
+
+    test('when a failed test passes on retry', () async {
+      final Map<String, dynamic>? results = await _runTest(
+        path.join('test', 'data', 'retry_then_pass_test_script.dart'),
+      );
+
+      expect(results, <String, dynamic>{'retrying test': 'success'});
+    });
+
+    test('when a failed test exhausts its retries', () async {
+      final Map<String, dynamic>? results = await _runTest(
+        path.join('test', 'data', 'retry_then_fail_test_script.dart'),
+      );
+
+      expect(results, hasLength(1));
+      expect(results, containsPair('retrying test', contains(r'Expected: <3>\n  Actual: <2>')));
+    });
+
     test('when multiple tests pass', () async {
       final Map<String, dynamic>? results = await _runTest(
         path.join('test', 'data', 'pass_test_script.dart'),
