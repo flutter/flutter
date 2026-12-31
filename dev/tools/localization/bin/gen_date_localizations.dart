@@ -271,5 +271,5 @@ Map<String, File> _listIntlData(Directory directory) {
 
   final List<String> locales = localeFiles.keys.toList(growable: false);
   locales.sort();
-  return Map<String, File>.fromIterable(locales, value: (dynamic locale) => localeFiles[locale]!);
+  return <String, File>{for (final String locale in locales) locale: localeFiles[locale]!};
 }
