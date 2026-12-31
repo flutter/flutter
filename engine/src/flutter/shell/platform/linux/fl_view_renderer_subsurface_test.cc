@@ -73,7 +73,7 @@ TEST_F(FlViewRendererSubsurfaceTest, RealizeWithoutWayland) {
   // Tests are run on X11.
   ASSERT_FALSE(GDK_IS_WAYLAND_DISPLAY(gtk_widget_get_display(window)));
 
-  flutter::testing::fl_reset_received_gtk_log_levels();
+  flutter::testing::fl_reset_received_gtk_logs();
   gtk_widget_show_all(window);
   EXPECT_TRUE(
       flutter::testing::fl_has_received_gtk_log_level(G_LOG_LEVEL_WARNING));
