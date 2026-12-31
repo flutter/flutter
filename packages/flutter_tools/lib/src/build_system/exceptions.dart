@@ -113,3 +113,12 @@ class ExtensionAssembleException implements Exception {
         : 'Extension assemble target "$target" failed.';
   }
 }
+
+/// An exception thrown when Dart compilation fails and compiler diagnostics
+/// have already been logged.
+class DartCompilationException implements Exception {
+  const DartCompilationException();
+
+  @override
+  String toString() => 'Dart compilation failed.';
+}
