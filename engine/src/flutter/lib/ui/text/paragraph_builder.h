@@ -67,7 +67,7 @@ class ParagraphBuilder : public RefCountedDartWrappable<ParagraphBuilder> {
                       double baseline_offset,
                       unsigned baseline);
 
-  void build(Dart_Handle paragraph_handle);
+  void build(Dart_Handle paragraph_handle, bool snap_glyphs_to_pixels);
 
  private:
   explicit ParagraphBuilder(Dart_Handle encoded,

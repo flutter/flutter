@@ -1794,6 +1794,45 @@ void main() {
     );
   });
 
+  testWidgets('Text updates glyph pixel snapping without changing its size', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const Center(child: Text('abcde', textDirection: TextDirection.ltr)));
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(find.byType(RichText));
+    final Size size = paragraph.size;
+    expect(paragraph.snapGlyphsToPixels, isTrue);
+
+    await tester.pumpWidget(
+      const Center(
+        child: Text.rich(
+          TextSpan(text: 'abcde'),
+          textDirection: TextDirection.ltr,
+          snapGlyphsToPixels: false,
+        ),
+      ),
+    );
+    expect(paragraph.snapGlyphsToPixels, isFalse);
+    expect(paragraph.size, size);
+  });
+
+  testWidgets('Selectable text forwards the glyph pixel snapping option', (
+    WidgetTester tester,
+  ) async {
+    final focusNode = FocusNode();
+    addTearDown(focusNode.dispose);
+    await tester.pumpWidget(
+      TestWidgetsApp(
+        home: SelectableRegion(
+          selectionControls: EmptyTextSelectionControls(),
+          focusNode: focusNode,
+          child: const Text('abcde', snapGlyphsToPixels: false),
+        ),
+      ),
+    );
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(find.byType(RichText));
+    expect(paragraph.snapGlyphsToPixels, isFalse);
+  });
+
   testWidgets('Text forwards hyphens to RenderParagraph', (WidgetTester tester) async {
     await tester.pumpWidget(
       const Directionality(

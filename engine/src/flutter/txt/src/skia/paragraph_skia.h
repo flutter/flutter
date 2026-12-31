@@ -18,7 +18,8 @@ class ParagraphSkia : public Paragraph {
  public:
   ParagraphSkia(std::unique_ptr<skia::textlayout::Paragraph> paragraph,
                 std::vector<flutter::DlPaint>&& dl_paints,
-                bool impeller_enabled);
+                bool impeller_enabled,
+                bool snap_glyphs_to_pixels);
 
   virtual ~ParagraphSkia() = default;
 
@@ -82,6 +83,7 @@ class ParagraphSkia : public Paragraph {
   std::optional<std::vector<LineMetrics>> line_metrics_;
   std::vector<TextStyle> line_metrics_styles_;
   const bool impeller_enabled_;
+  const bool snap_glyphs_to_pixels_;
 };
 
 }  // namespace txt

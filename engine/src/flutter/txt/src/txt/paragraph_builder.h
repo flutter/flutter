@@ -66,7 +66,8 @@ class ParagraphBuilder {
 
   // Constructs a Paragraph object that can be used to layout and paint the text
   // to a SkCanvas.
-  virtual std::unique_ptr<Paragraph> Build() = 0;
+  virtual std::unique_ptr<Paragraph> Build(
+      bool snap_glyphs_to_pixels = true) = 0;
 
  protected:
   ParagraphBuilder() = default;
