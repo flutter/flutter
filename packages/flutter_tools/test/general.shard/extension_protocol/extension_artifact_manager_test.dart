@@ -1346,6 +1346,201 @@ void main() {
       });
     });
 
+    test('extracts LocalArtifactDependency zip archives into content-addressed cache with executable permissions and re-extracts on content change', () async {
+      final List<int> zipV1Bytes = utf8.encode('local engine zip v1');
+      final zipV1Sha = sha256.convert(zipV1Bytes).toString();
+      final List<int> zipV2Bytes = utf8.encode('local engine zip v2');
+      final zipV2Sha = sha256.convert(zipV2Bytes).toString();
+      final File localZip = fs.file('/local/overrides/engine.zip')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(zipV1Bytes);
+      final execOsUtils = _UnzipTrackingOsUtils(
+        extractedFiles: const <String>['gen_snapshot', 'bin/ld.lld', 'lib/libflutter.so'],
+      );
+      final Directory cacheDir = fs.directory('/local_zip_cache');
+
+      final ExtensionArtifactManager artifactManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: localZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+            executables: const <String>{'gen_snapshot', 'bin/ld.lld'},
+            hostPlatform: HostPlatform.linux_x64,
+            targetPlatform: 'custom-embedder-arm64',
+          ),
+        ],
+        cacheDir: cacheDir,
+        extensionName: 'local_zip_ext',
+        os: execOsUtils,
+      ).artifactManager;
+
+      final Map<String, ResolvedExtensionArtifact> resolvedV1 = await artifactManager
+          .ensureArtifactsDownloaded(targetPlatforms: const <String>{'custom-embedder-arm64'});
+      final Directory destV1 = cacheDir.childDirectory('local_zip_ext').childDirectory(zipV1Sha);
+      final Directory extractedV1 = destV1.childDirectory('engine');
+      final File stampV1 = destV1.childFile('.engine.sha256');
+      expect(resolvedV1, <String, ResolvedExtensionArtifact>{
+        'engine': ResolvedExtensionArtifact(path: extractedV1.path, stampFile: stampV1),
+      });
+      expect(execOsUtils.unzipCount, 1);
+      expect(extractedV1.childFile('gen_snapshot').existsSync(), isTrue);
+      expect(stampV1.readAsStringSync(), '$zipV1Sha\nbin/ld.lld\ngen_snapshot');
+      expect(
+        execOsUtils.chmods.map((List<String> c) => fs.path.basename(c[0])),
+        unorderedEquals(<String>['gen_snapshot', 'ld.lld']),
+      );
+
+      // Warm cache hit does not re-extract.
+      await artifactManager.ensureArtifactsDownloaded(
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
+      );
+      expect(execOsUtils.unzipCount, 1);
+
+      // Passing force: true re-extracts.
+      await artifactManager.ensureArtifactsDownloaded(
+        force: true,
+        targetPlatforms: const <String>{'custom-embedder-arm64'},
+      );
+      expect(execOsUtils.unzipCount, 2);
+
+      // Updating the local zip file changes its SHA-256 and extracts to a new cache entry.
+      localZip.writeAsBytesSync(zipV2Bytes);
+      final Map<String, ResolvedExtensionArtifact> resolvedV2 = await artifactManager
+          .ensureArtifactsDownloaded(targetPlatforms: const <String>{'custom-embedder-arm64'});
+      final Directory destV2 = cacheDir.childDirectory('local_zip_ext').childDirectory(zipV2Sha);
+      expect(resolvedV2, <String, ResolvedExtensionArtifact>{
+        'engine': ResolvedExtensionArtifact(
+          path: destV2.childDirectory('engine').path,
+          stampFile: destV2.childFile('.engine.sha256'),
+        ),
+      });
+      expect(execOsUtils.unzipCount, 3);
+    });
+
+    test('rejects missing local zip, directory local zip, and missing or symlinked executables in local zip', () async {
+      final Directory dirNamedZip = fs.directory('/local/overrides/not_a_file.zip')
+        ..createSync(recursive: true);
+      final File missingZip = fs.file('/local/overrides/missing.zip');
+      final File validZip = fs.file('/local/overrides/valid.zip')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(utf8.encode('local zip bytes'));
+
+      final ExtensionArtifactManager missingManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: missingZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+          ),
+        ],
+        cacheDir: fs.directory('/local_zip_err_cache'),
+        extensionName: 'local_err_ext',
+      ).artifactManager;
+      await expectLater(
+        missingManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains('Local artifact "engine" for extension "local_err_ext" was not found'),
+          ),
+        ),
+      );
+
+      final ExtensionArtifactManager dirManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: Uri.file(dirNamedZip.path, windows: false),
+            archiveFormat: ArchiveFormat.zip,
+          ),
+        ],
+        cacheDir: fs.directory('/local_zip_err_cache'),
+        extensionName: 'local_err_ext',
+      ).artifactManager;
+      await expectLater(
+        dirManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains('must be a file, not a directory'),
+          ),
+        ),
+      );
+
+      final symlinkOs = _UnzipTrackingOsUtils(
+        customUnzip: (Directory targetDir) {
+          fs.file('/outside/gen_snapshot')
+            ..createSync(recursive: true)
+            ..writeAsStringSync('outside');
+          targetDir.childLink('gen_snapshot').createSync('/outside/gen_snapshot');
+        },
+      );
+      final ExtensionArtifactManager symlinkManager = createHarness(
+        artifacts: <ArtifactDependency>[
+          ArtifactDependency.local(
+            name: 'engine',
+            localUri: validZip.uri,
+            archiveFormat: ArchiveFormat.zip,
+            executables: const <String>{'gen_snapshot'},
+          ),
+        ],
+        cacheDir: fs.directory('/local_zip_err_cache'),
+        extensionName: 'local_err_ext',
+        os: symlinkOs,
+      ).artifactManager;
+      await expectLater(
+        symlinkManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains('must not be a symbolic link'),
+          ),
+        ),
+      );
+      expect(symlinkOs.chmods, isEmpty);
+    });
+
+    test(
+      'applies chmod a+x to single-file LocalArtifactDependency with isExecutable on POSIX',
+      () async {
+        final localFs = LocalFileSystem.test(signals: Signals.test());
+        final Directory tempDir = localFs.systemTempDirectory.createTempSync(
+          'flutter_ext_local_exec_',
+        );
+        addTearDown(() => tempDir.deleteSync(recursive: true));
+
+        final File localTool = tempDir.childFile('gen_snapshot')
+          ..writeAsStringSync('#!/bin/sh\necho local\n');
+        final trackingOs = _UnzipTrackingOsUtils();
+
+        final ExtensionArtifactManager artifactManager = createHarness(
+          artifacts: <ArtifactDependency>[
+            ArtifactDependency.local(
+              name: 'local_tool',
+              localUri: localTool.uri,
+              isExecutable: true,
+            ),
+          ],
+          cacheDir: tempDir.childDirectory('unused_cache'),
+          extensionName: 'local_exec_ext',
+          fileSystem: localFs,
+          os: trackingOs,
+        ).artifactManager;
+
+        final Map<String, ResolvedExtensionArtifact> resolved = await artifactManager
+            .ensureArtifactsDownloaded();
+        expect(resolved['local_tool']?.path, localTool.path);
+        expect(trackingOs.chmods, <List<String>>[
+          <String>[localTool.path, 'a+x'],
+        ]);
+      },
+      skip: const LocalPlatform().isWindows, // [intended] POSIX file mode bits.
+    );
+
     test('throws ToolExit when local artifact or stampUri is missing on disk', () async {
       final File localEngineBin = fs.file('/local/engine/out/host_debug_unopt/gen_snapshot')
         ..createSync(recursive: true)

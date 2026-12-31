@@ -287,9 +287,10 @@ class ExtensionArtifactManager {
           continue;
         }
         final ResolvedExtensionArtifact resolved = switch (dep) {
-          final LocalArtifactDependency localDep => _resolveLocalArtifact(
+          final LocalArtifactDependency localDep => await _resolveLocalArtifact(
             ext.extensionName,
             localDep,
+            force: force,
           ),
           final RemoteArtifactDependency remoteDep => await _ensureRemoteArtifactCached(
             ext.extensionName,
@@ -400,17 +401,58 @@ class ExtensionArtifactManager {
     }
   }
 
-  /// Resolves a [LocalArtifactDependency] directly to its unpacked local
-  /// filesystem path after verifying that [LocalArtifactDependency.localUri]
-  /// (and optional [LocalArtifactDependency.stampUri]) exist on disk.
+  /// Resolves a [LocalArtifactDependency] on disk.
+  ///
+  /// For unpacked artifacts ([ArchiveFormat.none]), returns the normalized path
+  /// directly without touching the shared cache (ensuring execute permissions
+  /// on POSIX hosts when [LocalArtifactDependency.isExecutable] is `true`).
+  ///
+  /// For local `.zip` archives ([ArchiveFormat.zip]), computes the archive's
+  /// SHA-256 digest and extracts it into the shared content-addressed cache
+  /// under `<cacheDir>/<extensionName>/<sha256>/<dep.name>` with a `.sha256`
+  /// stamp file and POSIX `chmod +x` applied to declared
+  /// [LocalArtifactDependency.executables].
   ///
   /// Throws a [ToolExit] if [LocalArtifactDependency.localUri] or a non-null
-  /// [LocalArtifactDependency.stampUri] does not exist on disk.
-  ResolvedExtensionArtifact _resolveLocalArtifact(
+  /// [LocalArtifactDependency.stampUri] does not exist on disk, has an
+  /// unexpected entity type, or fails archive extraction or executable
+  /// validation.
+  Future<ResolvedExtensionArtifact> _resolveLocalArtifact(
     String extensionName,
-    LocalArtifactDependency dep,
-  ) {
-    final FileSystem fs = _toolContext.fs;
+    LocalArtifactDependency dep, {
+    required bool force,
+  }) async {
+    final ToolContext(:FileSystem fs, :OperatingSystemUtils os, :Platform platform) = _toolContext;
+    if (dep.isZipArchive) {
+      final String localPath = _fromLocalFileUri(
+        fs,
+        dep.localUri,
+        description: 'localUri for local artifact "${dep.name}" for extension "$extensionName"',
+      );
+      final String normalizedPath = fs.path.normalize(localPath);
+      final FileSystemEntityType entityType = fs.typeSync(normalizedPath);
+      if (entityType == FileSystemEntityType.directory) {
+        throwToolExit(
+          'Local zip artifact "${dep.name}" for extension "$extensionName" at "$localPath" '
+          'must be a file, not a directory.',
+        );
+      }
+      if (entityType != FileSystemEntityType.file) {
+        throwToolExit(
+          'Local artifact "${dep.name}" for extension "$extensionName" was not found at "$localPath".',
+        );
+      }
+      final File localZipFile = fs.file(normalizedPath);
+      final String contentSha = await _computeFileSha256(localZipFile);
+      return _ensureLocalZipExtracted(
+        extensionName,
+        dep,
+        localZipFile: localZipFile,
+        contentSha: contentSha,
+        force: force,
+      );
+    }
+
     File? stampFile;
     if (dep.stampUri case final Uri stampUri) {
       final String stampPath = _fromLocalFileUri(
@@ -438,7 +480,120 @@ class ExtensionArtifactManager {
         'Local artifact "${dep.name}" for extension "$extensionName" was not found at "$localPath".',
       );
     }
+    if (dep.isExecutable) {
+      if (entityType != FileSystemEntityType.file) {
+        throwToolExit(
+          'Executable local artifact "${dep.name}" for extension "$extensionName" at "$localPath" '
+          'must be a file, not a directory.',
+        );
+      }
+      final File localFile = fs.file(normalizedPath);
+      if (!platform.isWindows && (localFile.statSync().mode & _ownerExecuteModeBit) == 0) {
+        os.makeExecutable(localFile);
+      }
+    }
     return ResolvedExtensionArtifact(path: normalizedPath, stampFile: stampFile);
+  }
+
+  Future<String> _computeFileSha256(File file) async {
+    final digestSink = AccumulatorSink<Digest>();
+    final ByteConversionSink hashSink = sha256.startChunkedConversion(digestSink);
+    try {
+      await file.openRead().forEach(hashSink.add);
+    } finally {
+      hashSink.close();
+    }
+    return digestSink.events.single.toString();
+  }
+
+  Future<ResolvedExtensionArtifact> _ensureLocalZipExtracted(
+    String extensionName,
+    LocalArtifactDependency dep, {
+    required File localZipFile,
+    required String contentSha,
+    required bool force,
+  }) async {
+    final Directory destDir = artifactsCacheDirectory
+        .childDirectory(extensionName)
+        .childDirectory(contentSha);
+    final String destinationPath = destDir.fileSystem.path.join(destDir.path, dep.name);
+    if (_inFlightDownloads[destinationPath] case final Future<ResolvedExtensionArtifact> existing) {
+      return existing;
+    }
+
+    final ToolContext(:FileSystem fs, :Logger logger, :Platform platform) = _toolContext;
+    final Directory artifactDir = destDir.childDirectory(dep.name);
+    final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
+    final String expectedStamp = _expectedStampContent(
+      executables: dep.executables,
+      expectedSha: contentSha,
+    );
+    final resolved = ResolvedExtensionArtifact(path: artifactDir.path, stampFile: stampFile);
+
+    bool isCached() {
+      if (!_isExtractedZipCached(
+        artifactDir: artifactDir,
+        stampFile: stampFile,
+        expectedStamp: expectedStamp,
+      )) {
+        return false;
+      }
+      logger.printTrace(
+        'Local zip artifact "${dep.name}" for extension "$extensionName" already extracted.',
+      );
+      return true;
+    }
+
+    if (!force && isCached()) {
+      return resolved;
+    }
+
+    final Future<ResolvedExtensionArtifact> extractFuture = () async {
+      destDir.createSync(recursive: true);
+      final File lockFile = fs.file('${destDir.path}$_lockFileSuffix');
+      await fs.runLocked<void>(
+        lockPath: lockFile.path,
+        logger: logger,
+        platform: platform,
+        warningMessage:
+            'Waiting for another flutter command to finish extracting artifact "${dep.name}" '
+            'for extension "$extensionName"...',
+        scope: () async {
+          if (!force && isCached()) {
+            return;
+          }
+          final Directory stagingDir = destDir.createTempSync('.tmp_${dep.name}_');
+          final Status status = logger.startProgress(
+            'Extracting local artifact "${dep.name}" for extension "$extensionName"...',
+          );
+          try {
+            _installExtractedZip(
+              artifactName: dep.name,
+              destDir: destDir,
+              executables: dep.executables,
+              expectedStamp: expectedStamp,
+              extensionName: extensionName,
+              sourceDescription: '${dep.localUri}',
+              stagingDir: stagingDir,
+              zipFile: localZipFile,
+            );
+          } finally {
+            status.stop();
+            if (stagingDir.existsSync()) {
+              stagingDir.deleteSync(recursive: true);
+            }
+          }
+        },
+      );
+      return resolved;
+    }();
+
+    _inFlightDownloads[destinationPath] = extractFuture;
+    try {
+      return await extractFuture;
+    } finally {
+      unawaited(_inFlightDownloads.remove(destinationPath));
+    }
   }
 
   String _fromLocalFileUri(FileSystem fs, Uri uri, {required String description}) {
@@ -482,7 +637,10 @@ class ExtensionArtifactManager {
     final Directory artifactDir = destDir.childDirectory(dep.name);
     final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
     final bool isZip = dep.isZipArchive;
-    final String expectedStamp = _expectedStampContent(dep, expectedSha);
+    final String expectedStamp = _expectedStampContent(
+      executables: dep.executables,
+      expectedSha: expectedSha,
+    );
     final resolved = ResolvedExtensionArtifact(
       path: isZip ? artifactDir.path : artifactFile.path,
       stampFile: isZip ? stampFile : null,
@@ -490,14 +648,11 @@ class ExtensionArtifactManager {
 
     bool isArtifactCached() {
       if (isZip) {
-        if (!artifactDir.existsSync() || !stampFile.existsSync()) {
-          return false;
-        }
-        try {
-          if (stampFile.readAsStringSync() != expectedStamp) {
-            return false;
-          }
-        } on FileSystemException {
+        if (!_isExtractedZipCached(
+          artifactDir: artifactDir,
+          stampFile: stampFile,
+          expectedStamp: expectedStamp,
+        )) {
           return false;
         }
       } else {
@@ -578,12 +733,30 @@ class ExtensionArtifactManager {
     }
   }
 
-  String _expectedStampContent(RemoteArtifactDependency dep, String expectedSha) {
-    if (dep.executables.isEmpty) {
+  static String _expectedStampContent({
+    required Set<String> executables,
+    required String expectedSha,
+  }) {
+    if (executables.isEmpty) {
       return expectedSha;
     }
-    final List<String> sortedExecutables = dep.executables.toList()..sort();
+    final List<String> sortedExecutables = executables.toList()..sort();
     return '$expectedSha\n${sortedExecutables.join('\n')}';
+  }
+
+  static bool _isExtractedZipCached({
+    required Directory artifactDir,
+    required File stampFile,
+    required String expectedStamp,
+  }) {
+    if (!artifactDir.existsSync() || !stampFile.existsSync()) {
+      return false;
+    }
+    try {
+      return stampFile.readAsStringSync() == expectedStamp;
+    } on FileSystemException {
+      return false;
+    }
   }
 
   /// Streams the artifact from [RemoteArtifactDependency.url] into [stagingFile]
@@ -645,46 +818,78 @@ Actual:   $actualDigest''');
     required Directory stagingDir,
     required File stagingFile,
   }) {
+    if (dep.isZipArchive) {
+      _installExtractedZip(
+        artifactName: dep.name,
+        destDir: destDir,
+        executables: dep.executables,
+        expectedStamp: _expectedStampContent(
+          executables: dep.executables,
+          expectedSha: dep.sha256.toLowerCase(),
+        ),
+        extensionName: extensionName,
+        sourceDescription: '${dep.url}',
+        stagingDir: stagingDir,
+        zipFile: stagingFile,
+      );
+      return;
+    }
     final ToolContext(:FileSystem fs, :OperatingSystemUtils os) = _toolContext;
     final String targetPath = fs.path.join(destDir.path, dep.name);
     final File stampFile = destDir.childFile('.${dep.name}$_sha256StampSuffix');
-    final FileSystemEntity stagedEntity;
-    File? stagingStamp;
-    if (dep.isZipArchive) {
-      final Directory extractedDir = stagingDir.childDirectory(_extractedDirName)
-        ..createSync(recursive: true);
-      try {
-        os.unzip(stagingFile, extractedDir);
-      } on ToolExit {
-        rethrow;
-      } on Object catch (e) {
-        throwToolExit('Failed to extract artifact "${dep.name}" from ${dep.url}: $e');
-      }
-      _applyArchiveExecutablePermissions(
-        dep: dep,
-        extensionName: extensionName,
-        extractedDir: extractedDir,
-        fs: fs,
-        os: os,
-      );
-      stagingStamp = stagingDir.childFile(_sha256StampSuffix)
-        ..writeAsStringSync(_expectedStampContent(dep, dep.sha256.toLowerCase()));
-      stagedEntity = extractedDir;
-    } else {
-      if (dep.isExecutable) {
-        os.makeExecutable(stagingFile);
-      }
-      stagedEntity = stagingFile;
+    if (dep.isExecutable) {
+      os.makeExecutable(stagingFile);
     }
     if (stampFile.existsSync()) {
       stampFile.deleteSync();
     }
-    if (dep.isZipArchive ||
-        fs.typeSync(targetPath, followLinks: false) != FileSystemEntityType.file) {
+    if (fs.typeSync(targetPath, followLinks: false) != FileSystemEntityType.file) {
       _deleteEntityIfExists(fs, targetPath);
     }
-    stagedEntity.renameSync(targetPath);
-    stagingStamp?.renameSync(stampFile.path);
+    stagingFile.renameSync(targetPath);
+  }
+
+  /// Extracts [zipFile] into a temporary directory under [stagingDir], applies
+  /// declared POSIX [executables] permissions, and atomically installs the
+  /// extracted directory and `.sha256` stamp file into [destDir].
+  void _installExtractedZip({
+    required String artifactName,
+    required Directory destDir,
+    required Set<String> executables,
+    required String expectedStamp,
+    required String extensionName,
+    required String sourceDescription,
+    required Directory stagingDir,
+    required File zipFile,
+  }) {
+    final ToolContext(:FileSystem fs, :OperatingSystemUtils os) = _toolContext;
+    final String targetPath = fs.path.join(destDir.path, artifactName);
+    final File stampFile = destDir.childFile('.$artifactName$_sha256StampSuffix');
+    final Directory extractedDir = stagingDir.childDirectory(_extractedDirName)
+      ..createSync(recursive: true);
+    try {
+      os.unzip(zipFile, extractedDir);
+    } on ToolExit {
+      rethrow;
+    } on Object catch (e) {
+      throwToolExit('Failed to extract artifact "$artifactName" from $sourceDescription: $e');
+    }
+    _applyArchiveExecutablePermissions(
+      artifactName: artifactName,
+      executables: executables,
+      extensionName: extensionName,
+      extractedDir: extractedDir,
+      fs: fs,
+      os: os,
+    );
+    final File stagingStamp = stagingDir.childFile(_sha256StampSuffix)
+      ..writeAsStringSync(expectedStamp);
+    if (stampFile.existsSync()) {
+      stampFile.deleteSync();
+    }
+    _deleteEntityIfExists(fs, targetPath);
+    extractedDir.renameSync(targetPath);
+    stagingStamp.renameSync(stampFile.path);
   }
 
   void _deleteEntityIfExists(FileSystem fs, String path) {
@@ -702,30 +907,31 @@ Actual:   $actualDigest''');
     }
   }
 
-  /// Validates every entry in [RemoteArtifactDependency.executables] within
-  /// [extractedDir] (rejecting missing files and symbolic links along any
-  /// directory or file segment) and marks each file executable.
+  /// Validates every entry in [executables] within [extractedDir] (rejecting
+  /// missing files and symbolic links along any directory or file segment) and
+  /// marks each file executable.
   void _applyArchiveExecutablePermissions({
-    required RemoteArtifactDependency dep,
+    required String artifactName,
+    required Set<String> executables,
     required String extensionName,
     required Directory extractedDir,
     required FileSystem fs,
     required OperatingSystemUtils os,
   }) {
-    for (final String relativePath in dep.executables) {
+    for (final relativePath in executables) {
       final List<String> segments = relativePath.split('/');
       String currentPath = extractedDir.path;
       for (var i = 0; i < segments.length - 1; i++) {
         currentPath = fs.path.join(currentPath, segments[i]);
         if (fs.isLinkSync(currentPath)) {
           throwToolExit(
-            'Executable "$relativePath" in artifact "${dep.name}" for extension '
+            'Executable "$relativePath" in artifact "$artifactName" for extension '
             '"$extensionName" traverses a symbolic link.',
           );
         }
         if (!fs.directory(currentPath).existsSync()) {
           throwToolExit(
-            'Executable "$relativePath" declared by artifact "${dep.name}" for extension '
+            'Executable "$relativePath" declared by artifact "$artifactName" for extension '
             '"$extensionName" was not found in the extracted archive.',
           );
         }
@@ -733,14 +939,14 @@ Actual:   $actualDigest''');
       final String execPath = fs.path.join(currentPath, segments.last);
       if (fs.isLinkSync(execPath)) {
         throwToolExit(
-          'Executable "$relativePath" in artifact "${dep.name}" for extension '
+          'Executable "$relativePath" in artifact "$artifactName" for extension '
           '"$extensionName" must not be a symbolic link.',
         );
       }
       final File execFile = fs.file(execPath);
       if (!execFile.existsSync()) {
         throwToolExit(
-          'Executable "$relativePath" declared by artifact "${dep.name}" for extension '
+          'Executable "$relativePath" declared by artifact "$artifactName" for extension '
           '"$extensionName" was not found in the extracted archive.',
         );
       }

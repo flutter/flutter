@@ -204,6 +204,7 @@ void main() {
         deserialized.toString(),
         'LocalArtifactDependency(name: local-engine-dir, '
         'localUri: file:///path/to/local/engine/, '
+        'archiveFormat: none, executables: {}, isExecutable: false, '
         'stampUri: file:///path/to/local/engine/.stamp, '
         'buildMode: debug, '
         'hostPlatform: HostPlatform.linux_x64, targetPlatform: custom-embedder-arm64)',
@@ -219,6 +220,45 @@ void main() {
         'localUri': 'file:///path/to/local/gen_snapshot',
       });
       expect(ArtifactDependency.fromJson(localFileDep.toMap()), equals(localFileDep));
+
+      final localZipDep = ArtifactDependency.local(
+        localUri: Uri.file('/path/to/local/engine.zip', windows: false),
+        name: 'local-engine-zip',
+        archiveFormat: ArchiveFormat.zip,
+        executables: const <String>{'gen_snapshot', 'bin/ld.lld'},
+        buildMode: BuildMode.release,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      );
+      expect((localZipDep as LocalArtifactDependency).isZipArchive, isTrue);
+      expect(localZipDep.toMap(), <String, Object?>{
+        'type': 'local',
+        'name': 'local-engine-zip',
+        'localUri': 'file:///path/to/local/engine.zip',
+        'archiveFormat': 'zip',
+        'executables': <String>['gen_snapshot', 'bin/ld.lld'],
+        'buildMode': 'release',
+        'hostPlatform': 'linux-x64',
+        'targetPlatform': 'custom-embedder-arm64',
+      });
+      expect(ArtifactDependency.fromJson(localZipDep.toMap()), equals(localZipDep));
+      expect(
+        ArtifactDependency.fromJson(localZipDep.toMap()).hashCode,
+        equals(localZipDep.hashCode),
+      );
+
+      final localExecFileDep = ArtifactDependency.local(
+        localUri: Uri.file('/path/to/local/tool', windows: false),
+        name: 'local-tool',
+        isExecutable: true,
+      );
+      expect(localExecFileDep.toMap(), <String, Object?>{
+        'type': 'local',
+        'name': 'local-tool',
+        'localUri': 'file:///path/to/local/tool',
+        'isExecutable': true,
+      });
+      expect(ArtifactDependency.fromJson(localExecFileDep.toMap()), equals(localExecFileDep));
 
       final uncDep = ArtifactDependency.local(
         localUri: Uri.directory(r'\\server\share\out\host_debug_unopt', windows: true),
@@ -360,6 +400,57 @@ void main() {
           localUri: Uri.directory('/path/to/local/dir', windows: false),
           name: 'local-bin',
           stampUri: Uri.directory('/path/to/local/stamp_dir', windows: false),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ArtifactDependency.local(
+          localUri: Uri.directory('/path/to/local/dir', windows: false),
+          name: 'local-zip-dir',
+          archiveFormat: ArchiveFormat.zip,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ArtifactDependency.local(
+          localUri: Uri.file('/path/to/local/engine.zip', windows: false),
+          name: 'local-zip-with-stamp',
+          archiveFormat: ArchiveFormat.zip,
+          stampUri: Uri.file('/path/to/local/.stamp', windows: false),
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ArtifactDependency.local(
+          localUri: Uri.file('/path/to/local/engine.zip', windows: false),
+          name: 'local-zip-is-exec',
+          archiveFormat: ArchiveFormat.zip,
+          isExecutable: true,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ArtifactDependency.local(
+          localUri: Uri.file('/path/to/local/gen_snapshot', windows: false),
+          name: 'local-none-execs',
+          executables: const <String>{'gen_snapshot'},
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ArtifactDependency.local(
+          localUri: Uri.directory('/path/to/local/dir', windows: false),
+          name: 'local-exec-dir',
+          isExecutable: true,
+        ),
+        throwsFormatException,
+      );
+      expect(
+        () => ArtifactDependency.local(
+          localUri: Uri.file('/path/to/local/engine.zip', windows: false),
+          name: 'local-zip-bad-exec',
+          archiveFormat: ArchiveFormat.zip,
+          executables: const <String>{'../escape'},
         ),
         throwsFormatException,
       );
@@ -632,6 +723,27 @@ void main() {
           ...validLocal,
           'localUri': 'file:///path/to/local/',
           'stampUri': 'file:///path/to/stamp_dir/',
+        },
+        <String, Object?>{...validLocal, 'archiveFormat': 'tar.gz'},
+        <String, Object?>{
+          ...validLocal,
+          'localUri': 'file:///path/to/local/',
+          'archiveFormat': 'zip',
+        },
+        <String, Object?>{
+          ...validLocal,
+          'archiveFormat': 'zip',
+          'stampUri': 'file:///path/to/.stamp',
+        },
+        <String, Object?>{...validLocal, 'archiveFormat': 'zip', 'isExecutable': true},
+        <String, Object?>{
+          ...validLocal,
+          'executables': const <String>['gen_snapshot'],
+        },
+        <String, Object?>{
+          ...validLocal,
+          'archiveFormat': 'zip',
+          'executables': const <String>['../escape'],
         },
       ];
       for (final payload in invalidPayloads) {
