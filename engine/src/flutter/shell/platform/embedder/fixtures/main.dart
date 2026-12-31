@@ -891,6 +891,45 @@ void render_implicit_view() {
   PlatformDispatcher.instance.scheduleFrame();
 }
 
+// Renders the same background on every frame, with a 10x10 box at (10, 10)
+// whose color changes on every frame, under a platform view when
+// [withPlatformView].
+void _renderChangingBox({required bool withPlatformView}) {
+  var frame = 0;
+  OffsetEngineLayer? offsetLayer; // Retained, as the framework does.
+  PlatformDispatcher.instance.onBeginFrame = (Duration duration) {
+    final builder = SceneBuilder();
+    offsetLayer = builder.pushOffset(0.0, 0.0, oldLayer: offsetLayer);
+    builder.addPicture(
+      Offset.zero,
+      createColoredBox(const Color.fromARGB(255, 128, 128, 128), const Size(800.0, 600.0)),
+    );
+    builder.addPicture(
+      const Offset(10.0, 10.0),
+      createColoredBox(Color.fromARGB(255, frame % 256, 0, 0), const Size(10.0, 10.0)),
+    );
+    if (withPlatformView) {
+      builder.addPlatformView(42, offset: const Offset(400.0, 300.0), width: 100.0, height: 100.0);
+    }
+    builder.pop();
+    PlatformDispatcher.instance.views.first.render(builder.build());
+    frame++;
+  };
+  PlatformDispatcher.instance.scheduleFrame();
+}
+
+@pragma('vm:entry-point')
+// ignore: non_constant_identifier_names
+void render_changing_box() {
+  _renderChangingBox(withPlatformView: false);
+}
+
+@pragma('vm:entry-point')
+// ignore: non_constant_identifier_names
+void render_changing_box_with_platform_view() {
+  _renderChangingBox(withPlatformView: true);
+}
+
 @pragma('vm:entry-point')
 // ignore: non_constant_identifier_names
 void render_all_views() {

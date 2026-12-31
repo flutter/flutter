@@ -28,6 +28,7 @@ void DiffContext::BeginSubtree() {
   state_.rect_index = rects_->size();
   state_.has_filter_bounds_adjustment = false;
   state_.has_texture = false;
+  state_.has_platform_view = false;
   state_.integral_transform = false;
 
   if (had_integral_transform) {
@@ -199,12 +200,25 @@ void DiffContext::MarkSubtreeHasTextureLayer() {
   state_.has_texture = true;
 }
 
+void DiffContext::MarkSubtreeHasPlatformView() {
+  // Like the texture flag, kept on parent states so that the paint regions of
+  // retained ancestors record it.
+  for (State& state : state_stack_) {
+    state.has_platform_view = true;
+  }
+  state_.has_platform_view = true;
+  has_platform_view_ = true;
+}
+
 void DiffContext::AddExistingPaintRegion(const PaintRegion& region) {
   // Adding paint region for retained layer implies that current subtree is not
   // dirty, so we know, for example, that the inherited transforms must match
   FML_DCHECK(!IsSubtreeDirty());
   if (region.is_valid()) {
     rects_->insert(rects_->end(), region.begin(), region.end());
+  }
+  if (region.has_platform_view()) {
+    MarkSubtreeHasPlatformView();
   }
 }
 
@@ -224,7 +238,7 @@ PaintRegion DiffContext::CurrentSubtreeRegion() const {
       readbacks_.begin(), readbacks_.end(),
       [&](const Readback& r) { return r.position >= state_.rect_index; });
   return PaintRegion(rects_, state_.rect_index, rects_->size(), has_readback,
-                     state_.has_texture);
+                     state_.has_texture, state_.has_platform_view);
 }
 
 void DiffContext::AddDamage(const PaintRegion& damage) {
