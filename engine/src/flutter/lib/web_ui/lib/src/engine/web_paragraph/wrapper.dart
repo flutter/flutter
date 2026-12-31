@@ -549,6 +549,8 @@ class _LineBuilder {
     }
     // Let's walk backwards and see how many clusters we need to remove to fit the ellipsis in the line
     var cutOffWidth = 0.0;
+    // Shaping is expensive, so only shape the ellipsis again when the style changes.
+    TextSpan? ellipsisSpan;
     while (true) {
       if (clusterIndex <= start) {
         // We have removed all the clusters in this line and still can't fit the ellipsis
@@ -557,22 +559,25 @@ class _LineBuilder {
       }
       final WebCluster cluster = _layout.allClusters[clusterIndex - 1];
       final double widthCluster = cluster.advance.width;
-      final ellipsisSpan = TextSpan(
-        start: 0,
-        end: ellipsis.length,
-        style: cluster.style,
-        text: ellipsis,
-        textDirection: _layout.getEllipsisBidiLevel().isEven
-            ? ui.TextDirection.ltr
-            : ui.TextDirection.rtl,
-      );
       cutOffWidth += widthCluster;
-      if (_isWhitespace(cluster)) {
-        // We skip whitespaces when cutting off for ellipsis, so just continue
-      } else if (canFit(ellipsisSpan.advanceWidth() - cutOffWidth)) {
-        // We can fit the ellipsis now
-        _layout.ellipsisClusters = ellipsisSpan.extractClusters();
-        break;
+      // We skip whitespaces when cutting off for ellipsis.
+      if (!_isWhitespace(cluster)) {
+        if (ellipsisSpan == null || ellipsisSpan.style != cluster.style) {
+          ellipsisSpan = TextSpan(
+            start: 0,
+            end: ellipsis.length,
+            style: cluster.style,
+            text: ellipsis,
+            textDirection: _layout.getEllipsisBidiLevel().isEven
+                ? ui.TextDirection.ltr
+                : ui.TextDirection.rtl,
+          );
+        }
+        if (canFit(ellipsisSpan.advanceWidth() - cutOffWidth)) {
+          // We can fit the ellipsis now
+          _layout.ellipsisClusters = ellipsisSpan.extractClusters();
+          break;
+        }
       }
       // Remove this cluster, correct the structures and try again
       assert(!hasHardLineBreak);

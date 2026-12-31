@@ -340,6 +340,20 @@ Future<void> testMain() async {
     }
   });
 
+  test('Ellipsis block reuses the span of the ellipsis clusters', () {
+    for (final _ParagraphCase testCase in cases.where((c) => c.expectEllipsis)) {
+      final WebParagraph paragraph = _buildAndLayout(testCase);
+      final TextLayout layout = paragraph.getLayout();
+      final EllipsisBlock block = layout.lines.last.visualBlocks.whereType<EllipsisBlock>().single;
+
+      expect(layout.ellipsisClusters, isNotEmpty, reason: testCase.name);
+      for (final WebCluster cluster in layout.ellipsisClusters) {
+        expect(cluster.span, same(block.span), reason: testCase.name);
+      }
+      paragraph.dispose();
+    }
+  });
+
   // Verifies empty and whitespace-only paragraphs compute font metrics and paint cleanly.
   test('Empty and whitespace-only paragraphs lay out and paint cleanly', () async {
     for (final text in const <String>['', '   ']) {
