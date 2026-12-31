@@ -2056,7 +2056,202 @@ dev_dependencies:
         });
       },
     );
+
+    test(
+      'AssembleCommand resolves mode-specific custom artifacts independently per input BuildMode',
+      () async {
+        final logger = BufferLogger.test();
+        final featureFlags = TestFeatureFlags(isToolExtensionsEnabled: true);
+        final File debugEngineFile = fs.file('/local/assemble_debug_engine')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('debug-engine');
+        final File releaseAotToolFile = fs.file('/local/assemble_release_aot_tool')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('release-aot-tool');
+        final resolvedPort = ReceivePort();
+        addTearDown(resolvedPort.close);
+
+        final toolContext = FakeToolContext(
+          artifacts: Artifacts.test(fileSystem: fs),
+          cache: cache,
+          fs: fs,
+          logger: logger,
+          processManager: FakeProcessManager.any(),
+        );
+        final manager = ExtensionManager(
+          entryPoints: <ExtensionEntryPoint>[
+            _createMultiModeAssembleEntryPoint(
+              debugEngineUri: debugEngineFile.uri,
+              releaseAotToolUri: releaseAotToolFile.uri,
+              resolvedPort: resolvedPort.sendPort,
+            ),
+          ],
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        addTearDown(manager.dispose);
+        final buildManager = ExtensionBuildManager(
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          logger: logger,
+        );
+        final artifactManager = ExtensionArtifactManager(
+          cacheDir: fs.directory('/multi_mode_assemble_cache'),
+          extensionManager: manager,
+          featureFlags: featureFlags,
+          toolContext: toolContext,
+        );
+        final buildSystem = FlutterBuildSystem(
+          fileSystem: fs,
+          logger: logger,
+          platform: FakePlatform(),
+        );
+        final command = AssembleCommand(
+          context: TestAssembleCommandContext(
+            buildSystem: buildSystem,
+            extensionArtifactManager: artifactManager,
+            extensionBuildManager: buildManager,
+            featureFlags: featureFlags,
+            toolContext: toolContext,
+          ),
+        );
+        final CommandRunner<void> runner = createTestCommandRunner(command);
+
+        await runner.run(<String>[
+          'assemble',
+          '-o',
+          '/out_multi_mode',
+          '-d',
+          'BuildMode=debug',
+          '--build-inputs',
+          '/multi_mode_inputs.txt',
+          'multi_mode_custom_assemble_target',
+        ]);
+
+        expect(await resolvedPort.first, <String, Object?>{
+          'custom_engine': debugEngineFile.path,
+          'custom_aot_tool': releaseAotToolFile.path,
+        });
+        final List<String> recordedInputs = fs
+            .file('/multi_mode_inputs.txt')
+            .readAsStringSync()
+            .trim()
+            .split('\n');
+        expect(recordedInputs, contains(debugEngineFile.path));
+        expect(recordedInputs, contains(releaseAotToolFile.path));
+      },
+    );
   });
+}
+
+final class _MultiModeAssembleArtifactService extends ArtifactService {
+  _MultiModeAssembleArtifactService({
+    required this.debugEngineUri,
+    required this.releaseAotToolUri,
+  });
+
+  final Uri debugEngineUri;
+  final Uri releaseAotToolUri;
+
+  @override
+  Future<List<ArtifactDependency>> listRequiredArtifacts({
+    required String engineVersion,
+    required HostPlatform hostPlatform,
+    Set<String>? targetPlatforms,
+    Set<BuildMode>? buildModes,
+    String? engineGitRevision,
+  }) async {
+    // Deliberately list the wrong-mode unreachable remote artifacts first so any
+    // flat union query across modes would fail or select the wrong variant.
+    return <ArtifactDependency>[
+      ArtifactDependency.remote(
+        name: 'custom_engine',
+        buildMode: BuildMode.release,
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        url: Uri.parse('https://127.0.0.1:1/unreachable-release-engine.zip'),
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.local(
+        localUri: debugEngineUri,
+        name: 'custom_engine',
+        buildMode: BuildMode.debug,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.remote(
+        name: 'custom_aot_tool',
+        buildMode: BuildMode.debug,
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        url: Uri.parse('https://127.0.0.1:1/unreachable-debug-aot.zip'),
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+      ArtifactDependency.local(
+        localUri: releaseAotToolUri,
+        name: 'custom_aot_tool',
+        buildMode: BuildMode.release,
+        hostPlatform: HostPlatform.linux_x64,
+        targetPlatform: 'custom-embedder-arm64',
+      ),
+    ];
+  }
+}
+
+final class _MultiModeCustomAssembleTarget extends AssembleTarget {
+  const _MultiModeCustomAssembleTarget(this._resolvedPort)
+    : super(
+        description: 'Assemble target combining debug engine with release AOT tool',
+        targetPlatform: 'custom-embedder-arm64',
+      );
+
+  final SendPort _resolvedPort;
+
+  @override
+  String get name => 'multi_mode_custom_assemble_target';
+
+  @override
+  List<ExtensionSource> get inputs => const <ExtensionSource>[
+    ExtensionSource.artifact(ExtensionArtifact('custom_engine')),
+    ExtensionSource.artifact(ExtensionArtifact('custom_aot_tool'), mode: BuildMode.release),
+  ];
+
+  @override
+  Future<void> build(ExtensionAssembleContext context) async {
+    _resolvedPort.send(context.resolvedArtifacts);
+  }
+}
+
+final class _MultiModeAssembleBuildService extends BuildService {
+  _MultiModeAssembleBuildService(this._resolvedPort);
+
+  final SendPort _resolvedPort;
+
+  @override
+  List<AssembleTarget> get assembleTargets => <AssembleTarget>[
+    _MultiModeCustomAssembleTarget(_resolvedPort),
+  ];
+}
+
+ExtensionEntryPoint _createMultiModeAssembleEntryPoint({
+  required Uri debugEngineUri,
+  required Uri releaseAotToolUri,
+  required SendPort resolvedPort,
+}) {
+  return (SendPort sendPort) {
+    ToolExtensionEntryPoint.run(
+      sendPort,
+      <ToolExtensionService>[
+        _MultiModeAssembleArtifactService(
+          debugEngineUri: debugEngineUri,
+          releaseAotToolUri: releaseAotToolUri,
+        ),
+        _MultiModeAssembleBuildService(resolvedPort),
+      ],
+      extensionName: 'multi_mode_assemble_ext',
+      supportedPlatforms: const <String>{'linux'},
+    );
+  };
 }
 
 final class _ModeScopedArtifactService extends ArtifactService {

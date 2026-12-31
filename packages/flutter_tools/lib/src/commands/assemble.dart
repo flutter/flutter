@@ -287,23 +287,23 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
       for (final targetName in reachableNames) {
         final (ExtensionAssembleTarget target, String extensionName) =
             extensionTargets[targetName]!;
-        final (
-          :Set<String> artifactNames,
-          :Set<BuildMode>? buildModes,
-          :Set<String>? targetPlatforms,
-        ) = customArtifactRequestsForAssembleTarget(
-          target,
-          defaultBuildMode: activeBuildMode,
-        );
-        final Map<String, ResolvedExtensionArtifact> extensionArtifacts =
-            artifactManager != null && artifactNames.isNotEmpty
-            ? await artifactManager.ensureArtifactsDownloaded(
-                artifactNames: artifactNames,
-                buildModes: buildModes,
-                extensionName: extensionName,
-                targetPlatforms: targetPlatforms,
-              )
-            : const <String, ResolvedExtensionArtifact>{};
+        final (:Map<BuildMode?, Set<String>> artifactNamesByMode, :Set<String>? targetPlatforms) =
+            customArtifactRequestsForAssembleTarget(target, defaultBuildMode: activeBuildMode);
+        final extensionArtifactsByMode = <BuildMode?, Map<String, ResolvedExtensionArtifact>>{};
+        if (artifactManager != null) {
+          for (final MapEntry(key: BuildMode? mode, value: Set<String> names)
+              in artifactNamesByMode.entries) {
+            if (names.isEmpty) {
+              continue;
+            }
+            extensionArtifactsByMode[mode] = await artifactManager.ensureArtifactsDownloaded(
+              artifactNames: names,
+              buildModes: mode != null ? <BuildMode>{mode} : null,
+              extensionName: extensionName,
+              targetPlatforms: targetPlatforms,
+            );
+          }
+        }
         targetMap[target.name] = ExtensionTarget(
           assembleTarget: target,
           buildManager: extensionBuildManager,
@@ -316,7 +316,7 @@ class AssembleCommand extends FlutterCommand<AssembleCommandContext> {
             }
             return dependency;
           },
-          extensionArtifacts: extensionArtifacts,
+          extensionArtifactsByMode: extensionArtifactsByMode,
         );
       }
     }

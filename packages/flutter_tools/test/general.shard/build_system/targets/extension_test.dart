@@ -1249,15 +1249,18 @@ void main() {
         ExtensionSource.hostArtifact(ExtensionHostArtifact('custom_host_tool')),
       ],
     );
-    final (:Set<String> artifactNames, :Set<BuildMode>? buildModes, :Set<String>? targetPlatforms) =
+    final (:Map<BuildMode?, Set<String>> artifactNamesByMode, :Set<String>? targetPlatforms) =
         customArtifactRequestsForAssembleTarget(emptyPlatformTarget);
-    expect(artifactNames, equals(const <String>{'custom_sdk', 'custom_host_tool'}));
-    expect(buildModes, isNull);
+    expect(
+      artifactNamesByMode,
+      equals(const <BuildMode?, Set<String>>{
+        null: <String>{'custom_sdk', 'custom_host_tool'},
+      }),
+    );
     expect(targetPlatforms, isNull);
 
     final (
-      artifactNames: Set<String> modeArtifactNames,
-      buildModes: Set<BuildMode>? resolvedBuildModes,
+      artifactNamesByMode: Map<BuildMode?, Set<String>> modeArtifactNamesByMode,
       targetPlatforms: Set<String>? resolvedTargetPlatforms,
     ) = customArtifactRequestsForAssembleTarget(
       ExtensionAssembleTarget(
@@ -1267,13 +1270,101 @@ void main() {
         inputs: const <ExtensionSource>[
           ExtensionSource.artifact(ExtensionArtifact('custom_sdk')),
           ExtensionSource.artifact(ExtensionArtifact('custom_aot'), mode: BuildMode.release),
+          ExtensionSource.hostArtifact(ExtensionHostArtifact('custom_host_tool')),
         ],
       ),
       defaultBuildMode: BuildMode.profile,
     );
-    expect(modeArtifactNames, equals(const <String>{'custom_sdk', 'custom_aot'}));
-    expect(resolvedBuildModes, equals(const <BuildMode>{BuildMode.profile, BuildMode.release}));
+    expect(
+      modeArtifactNamesByMode,
+      equals(const <BuildMode?, Set<String>>{
+        BuildMode.profile: <String>{'custom_sdk', 'custom_host_tool'},
+        BuildMode.release: <String>{'custom_aot'},
+      }),
+    );
     expect(resolvedTargetPlatforms, equals(const <String>{'embedder-arm64'}));
+
+    // Verify mode-keyed resolution selects exact mode variants and detects conflicts across modes.
+    final multiModeAssembleTarget = ExtensionAssembleTarget(
+      description: 'Multi-mode custom artifact assemble target',
+      name: 'multi-mode-assemble',
+      targetPlatform: 'embedder-arm64',
+      inputs: const <ExtensionSource>[
+        ExtensionSource.artifact(ExtensionArtifact('engine')),
+        ExtensionSource.artifact(ExtensionArtifact('aot_tool'), mode: BuildMode.release),
+      ],
+    );
+    expect(
+      resolveExtensionAssembleTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: BuildMode.debug,
+        extensionArtifactsByMode: const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{
+          BuildMode.debug: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/debug/engine'),
+          },
+          BuildMode.release: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/release/engine'),
+            'aot_tool': ResolvedExtensionArtifact(path: '/cache/release/aot_tool'),
+          },
+        },
+        target: multiModeAssembleTarget,
+      ),
+      equals(const <String, String>{
+        'engine': '/cache/debug/engine',
+        'aot_tool': '/cache/release/aot_tool',
+      }),
+    );
+
+    // Missing release variant for mode-override input must fail instead of falling back to debug.
+    expect(
+      () => resolveExtensionAssembleTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: BuildMode.debug,
+        extensionArtifactsByMode: const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{
+          BuildMode.debug: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/debug/engine'),
+            'aot_tool': ResolvedExtensionArtifact(path: '/cache/debug/aot_tool'),
+          },
+        },
+        target: multiModeAssembleTarget,
+      ),
+      throwsToolExit(
+        message:
+            'Requested artifact "aot_tool" is not a built-in artifact and was not provided '
+            "by the extension's ArtifactService for this host and target platform.",
+      ),
+    );
+
+    // Conflicting custom artifact modes for the same logical name must fail with ToolExit.
+    final conflictingCustomModeTarget = ExtensionAssembleTarget(
+      description: 'Conflicting custom artifact modes',
+      name: 'conflicting-custom-modes',
+      targetPlatform: 'embedder-arm64',
+      inputs: const <ExtensionSource>[
+        ExtensionSource.artifact(ExtensionArtifact('engine'), mode: BuildMode.debug),
+        ExtensionSource.artifact(ExtensionArtifact('engine'), mode: BuildMode.release),
+      ],
+    );
+    expect(
+      () => resolveExtensionAssembleTargetArtifacts(
+        artifacts: artifacts,
+        buildMode: BuildMode.debug,
+        extensionArtifactsByMode: const <BuildMode?, Map<String, ResolvedExtensionArtifact>>{
+          BuildMode.debug: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/debug/engine'),
+          },
+          BuildMode.release: <String, ResolvedExtensionArtifact>{
+            'engine': ResolvedExtensionArtifact(path: '/cache/release/engine'),
+          },
+        },
+        target: conflictingCustomModeTarget,
+      ),
+      throwsToolExit(
+        message:
+            'Assemble target "conflicting-custom-modes" requested artifact "engine" '
+            'for multiple target platforms or build modes.',
+      ),
+    );
 
     final buildTarget = ExtensionBuildTarget(
       description: 'Build target with misplaced built-in names',
