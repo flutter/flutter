@@ -337,6 +337,77 @@ void main() async {
     expect(filter.toString(), originalDescription);
   });
 
+  test('ImageFilter - a transform inside of a layer does not affect its filter', () async {
+    final filters = <ImageFilter>[
+      makeBlur(5.0, 5.0, TileMode.decal),
+      makeBlur(5.0, 0.0, TileMode.decal),
+      makeDilate(4.0, 4.0),
+      makeErode(4.0, 4.0),
+      makeScale(0.5, 0.5, 30.0, 40.0),
+      ImageFilter.compose(outer: makeBlur(5.0, 5.0, TileMode.decal), inner: makeDilate(4.0, 4.0)),
+    ];
+    final transforms = <String, void Function(Canvas)>{
+      'translate': (Canvas canvas) => canvas.translate(20.0, 10.0),
+      'scale down': (Canvas canvas) => canvas.scale(0.5),
+      'scale up': (Canvas canvas) => canvas.scale(2.0),
+      'rotate': (Canvas canvas) => canvas.rotate(0.5),
+    };
+
+    for (final filter in filters) {
+      for (final MapEntry<String, void Function(Canvas)>(key: name, value: transform)
+          in transforms.entries) {
+        Future<Uint32List> draw({required bool restoreTransform}) async {
+          final recorder = PictureRecorder();
+          final canvas = Canvas(recorder)
+            ..translate(10.0, 5.0)
+            ..scale(1.5);
+          canvas.saveLayer(null, Paint()..imageFilter = filter);
+          if (restoreTransform) {
+            canvas.save();
+          }
+          transform(canvas);
+          canvas.drawRect(const Rect.fromLTRB(20.0, 20.0, 50.0, 40.0), Paint()..color = green);
+          if (restoreTransform) {
+            canvas.restore();
+          }
+          canvas.restore();
+          final Image image = await recorder.endRecording().toImage(200, 200);
+          return (await image.toByteData())!.buffer.asUint32List();
+        }
+
+        // If the transform is restored before the layer is, the layer ends with
+        // the one that it started with. That must not make a difference.
+        expect(
+          await draw(restoreTransform: false),
+          await draw(restoreTransform: true),
+          reason: '$name, $filter',
+        );
+      }
+    }
+  });
+
+  test('ImageFilter - a transform around a layer also applies to its filter', () async {
+    final recorder = PictureRecorder();
+    Canvas(recorder)
+      ..save()
+      ..scale(2.0)
+      ..saveLayer(null, Paint()..imageFilter = makeDilate(5.0, 5.0))
+      ..scale(5.0)
+      ..drawRect(const Rect.fromLTRB(4.0, 4.0, 6.0, 6.0), Paint()..color = green)
+      ..restore()
+      ..restore();
+    final Image image = await recorder.endRecording().toImage(100, 100);
+    final Uint32List bytes = (await image.toByteData())!.buffer.asUint32List();
+    int pixelAt(int x) => bytes[50 * 100 + x];
+
+    // The square goes from 40 to 60. The filter adds 5 pixels in the space
+    // around the layer, which is scaled by 2.
+    expect(pixelAt(29), 0);
+    expect(pixelAt(30), green.value);
+    expect(pixelAt(69), green.value);
+    expect(pixelAt(70), 0);
+  });
+
   test('ImageFilter - from color filters', () async {
     if (impellerEnabled) {
       print('Disabled - see https://github.com/flutter/flutter/issues/135712');

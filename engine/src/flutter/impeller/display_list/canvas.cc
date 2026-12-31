@@ -2137,11 +2137,16 @@ bool Canvas::Restore() {
     clip_coverage_stack_.PopSubpass();
     auto global_pass_position = GetGlobalPassPosition();
 
+    // The filter of the layer uses the transform that the layer started with.
+    // The top of the stack is the one that its contents ended with.
+    const Matrix& layer_transform =
+        transform_stack_[transform_stack_.size() - 2].transform;
+
     std::shared_ptr<Contents> contents = CreateContentsForSubpassTarget(
         renderer_, save_layer_state.paint,                         //
         lazy_render_pass.GetInlinePassContext()->GetTexture(),     //
         Matrix::MakeTranslation(Vector3{-global_pass_position}) *  //
-            transform_stack_.back().transform                      //
+            layer_transform                                        //
     );
 
     lazy_render_pass.GetInlinePassContext()->EndPass();
