@@ -376,6 +376,14 @@ class FakeStdin extends Fake implements Stdin {
   bool hasTerminal = false;
 
   @override
+  Stream<List<int>> asBroadcastStream({
+    void Function(StreamSubscription<List<int>> subscription)? onListen,
+    void Function(StreamSubscription<List<int>> subscription)? onCancel,
+  }) {
+    return controller.stream.asBroadcastStream(onListen: onListen, onCancel: onCancel);
+  }
+
+  @override
   Stream<S> transform<S>(StreamTransformer<List<int>, S> transformer) {
     return controller.stream.transform(transformer);
   }
