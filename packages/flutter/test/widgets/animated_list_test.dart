@@ -574,6 +574,123 @@ void main() {
         expect(reorderedListEntries[2].data, equals('item 2'));
       },
     );
+
+    // Regression test for https://github.com/flutter/flutter/issues/153922
+    testWidgets(
+      'does not crash when removing and re-inserting items with the same key while animating',
+      (WidgetTester tester) async {
+        final items = <String>['0'];
+        final listKey = GlobalKey<SliverAnimatedListState>();
+        const duration = Duration(milliseconds: 500);
+        late StateSetter setState;
+
+        Widget buildRemovedItem(String item, BuildContext context, Animation<double> animation) {
+          return SlideTransition(
+            key: ValueKey<String>(item),
+            position: Tween<Offset>(
+              begin: const Offset(0.9, 0.0),
+              end: Offset.zero,
+            ).animate(animation),
+            child: SizedBox(height: 50.0, child: Text('removed $item')),
+          );
+        }
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: StatefulBuilder(
+              builder: (BuildContext context, StateSetter setter) {
+                setState = setter;
+                return CustomScrollView(
+                  slivers: <Widget>[
+                    SliverAnimatedList(
+                      key: listKey,
+                      initialItemCount: items.length,
+                      findChildIndexCallback: (Key key) {
+                        final String value = (key as ValueKey<String>).value;
+                        final int index = items.indexOf(value);
+                        return index == -1 ? null : index;
+                      },
+                      itemBuilder: (BuildContext context, int index, Animation<double> animation) {
+                        final String item = items[index];
+                        return SlideTransition(
+                          key: ValueKey<String>(item),
+                          position: Tween<Offset>(
+                            begin: const Offset(1.0, 0.0),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: SizedBox(height: 50.0, child: Text('active $item')),
+                        );
+                      },
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+
+        expect(find.text('active 0'), findsOneWidget);
+
+        // Remove '0' (starts exit1).
+        setState(() {
+          final String removed = items.removeAt(0);
+          listKey.currentState!.removeItem(
+            0,
+            (BuildContext context, Animation<double> animation) =>
+                buildRemovedItem(removed, context, animation),
+            duration: duration,
+          );
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.text('removed 0'), findsOneWidget);
+        expect(find.text('active 0'), findsNothing);
+
+        // Re-insert '0' before exit1 finishes (starts enter1).
+        setState(() {
+          items.insert(0, '0');
+          listKey.currentState!.insertItem(0, duration: duration);
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.text('removed 0'), findsOneWidget);
+        expect(find.text('active 0'), findsOneWidget);
+
+        // Remove '0' again before exit1 finishes (starts exit2).
+        setState(() {
+          final String removed = items.removeAt(0);
+          listKey.currentState!.removeItem(
+            0,
+            (BuildContext context, Animation<double> animation) =>
+                buildRemovedItem(removed, context, animation),
+            duration: duration,
+          );
+        });
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        expect(find.text('removed 0'), findsNWidgets(2));
+        expect(find.text('active 0'), findsNothing);
+
+        // Re-insert '0' again before exit1 finishes (used to crash with assertion failure).
+        setState(() {
+          items.insert(0, '0');
+          listKey.currentState!.insertItem(0, duration: duration);
+        });
+        await tester.pump();
+
+        expect(find.text('removed 0'), findsNWidgets(2));
+        expect(find.text('active 0'), findsOneWidget);
+
+        await tester.pumpAndSettle();
+
+        expect(find.text('removed 0'), findsNothing);
+        expect(find.text('active 0'), findsOneWidget);
+      },
+    );
   });
 
   testWidgets(
