@@ -58,6 +58,12 @@ class ContentContextTest : public ::testing::Test {
         .WillByDefault(Return(shader_library_));
     ON_CALL(*context_, GetPipelineLibrary())
         .WillByDefault(Return(pipeline_library_));
+    ON_CALL(*context_, GetResourceAllocator())
+        .WillByDefault(Return(allocator_));
+    ON_CALL(*allocator_, OnCreateBuffer(_))
+        .WillByDefault([](const DeviceBufferDescriptor& descriptor) {
+          return std::make_shared<NiceMock<MockDeviceBuffer>>(descriptor);
+        });
     // Resolve every entrypoint, as if every shader had been compiled in.
     ON_CALL(*shader_library_, GetFunction(_, _))
         .WillByDefault([](std::string_view name, ShaderStage stage) {
@@ -77,10 +83,18 @@ class ContentContextTest : public ::testing::Test {
       std::make_shared<NiceMock<MockShaderLibrary>>();
   std::shared_ptr<NiceMock<MockPipelineLibrary>> pipeline_library_ =
       std::make_shared<NiceMock<MockPipelineLibrary>>();
+  std::shared_ptr<NiceMock<MockAllocator>> allocator_ =
+      std::make_shared<NiceMock<MockAllocator>>();
   std::shared_ptr<NiceMock<MockImpellerContext>> context_ =
       std::make_shared<NiceMock<MockImpellerContext>>();
   /// Every descriptor requested from `pipeline_library_`, in order.
   std::vector<PipelineDescriptor> requested_;
+};
+
+class TestPipeline final : public Pipeline<PipelineDescriptor> {
+ public:
+  TestPipeline() : Pipeline({}, {}) {}
+  bool IsValid() const override { return true; }
 };
 
 }  // namespace
@@ -135,6 +149,61 @@ TEST_F(ContentContextTest, WarmDefaultPipelinesIgnoresInvalidContext) {
   EXPECT_CALL(*pipeline_library_, GetPipeline(_, _, _)).Times(0);
 
   ContentContext::WarmDefaultPipelines(*context_);
+}
+
+TEST_F(ContentContextTest, RuntimeEffectPipelineCachesShaderVariants) {
+  ON_CALL(*context_, IsValid()).WillByDefault(Return(false));
+  ContentContext renderer(context_, nullptr);
+  auto shader = std::make_shared<MockShaderFunction>("runtime_effect",
+                                                     ShaderStage::kFragment);
+  ContentContextOptions opts_a;
+  ContentContextOptions opts_b;
+  opts_b.blend_mode = BlendMode::kSrc;
+  int create_count = 0;
+  auto create = [&]() {
+    create_count++;
+    return std::make_shared<TestPipeline>();
+  };
+
+  auto pipeline_a = renderer.GetCachedRuntimeEffectPipeline(
+      "runtime_effect", shader, opts_a, create);
+  EXPECT_EQ(renderer.GetCachedRuntimeEffectPipeline("runtime_effect", shader,
+                                                    opts_a, create),
+            pipeline_a);
+  EXPECT_NE(renderer.GetCachedRuntimeEffectPipeline("runtime_effect", shader,
+                                                    opts_b, create),
+            pipeline_a);
+  EXPECT_EQ(create_count, 2);
+}
+
+TEST_F(ContentContextTest, RuntimeEffectPipelineReloadEvictsAllVariants) {
+  ON_CALL(*context_, IsValid()).WillByDefault(Return(false));
+  ContentContext renderer(context_, nullptr);
+  auto shader_v1 = std::make_shared<MockShaderFunction>("runtime_effect",
+                                                        ShaderStage::kFragment);
+  auto shader_v2 = std::make_shared<MockShaderFunction>("runtime_effect",
+                                                        ShaderStage::kFragment);
+  ContentContextOptions opts_a;
+  ContentContextOptions opts_b;
+  opts_b.blend_mode = BlendMode::kSrc;
+  std::weak_ptr<Pipeline<PipelineDescriptor>> old_a;
+  std::weak_ptr<Pipeline<PipelineDescriptor>> old_b;
+  auto cache = [&](const auto& shader, const auto& opts, auto& weak) {
+    return renderer.GetCachedRuntimeEffectPipeline(
+        "runtime_effect", shader, opts, [&]() {
+          auto pipeline = std::make_shared<TestPipeline>();
+          weak = pipeline;
+          return pipeline;
+        });
+  };
+
+  cache(shader_v1, opts_a, old_a);
+  cache(shader_v1, opts_b, old_b);
+  std::weak_ptr<Pipeline<PipelineDescriptor>> replacement;
+  EXPECT_TRUE(cache(shader_v2, opts_a, replacement));
+  EXPECT_TRUE(old_a.expired());
+  EXPECT_TRUE(old_b.expired());
+  EXPECT_FALSE(replacement.expired());
 }
 
 }  // namespace testing
