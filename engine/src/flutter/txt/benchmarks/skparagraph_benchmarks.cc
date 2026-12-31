@@ -8,7 +8,6 @@
 #include "flutter/fml/logging.h"
 #include "flutter/txt/tests/txt_test_utils.h"
 #include "third_party/benchmark/include/benchmark/benchmark.h"
-#include "third_party/icu/source/common/unicode/unistr.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkCanvas.h"
 #include "third_party/skia/include/core/SkColor.h"
@@ -16,9 +15,23 @@
 #include "third_party/skia/modules/skparagraph/include/ParagraphBuilder.h"
 #include "third_party/skia/modules/skparagraph/include/TypefaceFontProvider.h"
 #include "third_party/skia/modules/skparagraph/utils/TestFontCollection.h"
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+#include "third_party/skia/modules/skunicode/include/SkUnicode_apple.h"
+#else
 #include "third_party/skia/modules/skunicode/include/SkUnicode_icu.h"
+#endif
 
 namespace sktxt = skia::textlayout;
+
+namespace {
+sk_sp<SkUnicode> MakeUnicode() {
+#if defined(SK_UNICODE_APPLE_IMPLEMENTATION)
+  return SkUnicodes::Apple::Make();
+#else
+  return SkUnicodes::ICU::Make();
+#endif
+}
+}  // namespace
 
 class SkParagraphFixture : public benchmark::Fixture {
  public:
@@ -43,8 +56,8 @@ BENCHMARK_F(SkParagraphFixture, ShortLayout)(benchmark::State& state) {
   sktxt::TextStyle text_style;
   text_style.setFontFamilies({SkString("Roboto")});
   text_style.setColor(SK_ColorBLACK);
-  auto builder = sktxt::ParagraphBuilder::make(
-      paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+  auto builder = sktxt::ParagraphBuilder::make(paragraph_style,
+                                               font_collection_, MakeUnicode());
   builder->pushStyle(text_style);
   builder->addText(text);
   builder->pop();
@@ -78,8 +91,8 @@ BENCHMARK_F(SkParagraphFixture, LongLayout)(benchmark::State& state) {
   sktxt::TextStyle text_style;
   text_style.setFontFamilies({SkString("Roboto")});
   text_style.setColor(SK_ColorBLACK);
-  auto builder = sktxt::ParagraphBuilder::make(
-      paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+  auto builder = sktxt::ParagraphBuilder::make(paragraph_style,
+                                               font_collection_, MakeUnicode());
   builder->pushStyle(text_style);
   builder->addText(text);
   builder->pop();
@@ -114,8 +127,8 @@ BENCHMARK_F(SkParagraphFixture, JustifyLayout)(benchmark::State& state) {
   sktxt::TextStyle text_style;
   text_style.setFontFamilies({SkString("Roboto")});
   text_style.setColor(SK_ColorBLACK);
-  auto builder = sktxt::ParagraphBuilder::make(
-      paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+  auto builder = sktxt::ParagraphBuilder::make(paragraph_style,
+                                               font_collection_, MakeUnicode());
   builder->pushStyle(text_style);
   builder->addText(text);
   builder->pop();
@@ -132,8 +145,8 @@ BENCHMARK_F(SkParagraphFixture, ManyStylesLayout)(benchmark::State& state) {
   sktxt::TextStyle text_style;
   text_style.setFontFamilies({SkString("Roboto")});
   text_style.setColor(SK_ColorBLACK);
-  auto builder = sktxt::ParagraphBuilder::make(
-      paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+  auto builder = sktxt::ParagraphBuilder::make(paragraph_style,
+                                               font_collection_, MakeUnicode());
   for (int i = 0; i < 1000; ++i) {
     builder->pushStyle(text_style);
     builder->addText(text);
@@ -156,8 +169,8 @@ BENCHMARK_DEFINE_F(SkParagraphFixture, TextBigO)(benchmark::State& state) {
   sktxt::TextStyle text_style;
   text_style.setFontFamilies({SkString("Roboto")});
   text_style.setColor(SK_ColorBLACK);
-  auto builder = sktxt::ParagraphBuilder::make(
-      paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+  auto builder = sktxt::ParagraphBuilder::make(paragraph_style,
+                                               font_collection_, MakeUnicode());
   builder->pushStyle(text_style);
   builder->addText(u16_text);
   builder->pop();
@@ -181,7 +194,7 @@ BENCHMARK_DEFINE_F(SkParagraphFixture, StylesBigO)(benchmark::State& state) {
   text_style.setColor(SK_ColorBLACK);
   auto builder = sktxt::ParagraphBuilder::make(
       paragraph_style, sk_make_sp<sktxt::TestFontCollection>(txt::GetFontDir()),
-      SkUnicodes::ICU::Make());
+      MakeUnicode());
   for (int i = 0; i < 1000; ++i) {
     builder->pushStyle(text_style);
     builder->addText(text);
@@ -204,8 +217,8 @@ BENCHMARK_F(SkParagraphFixture, PaintSimple)(benchmark::State& state) {
   sktxt::TextStyle text_style;
   text_style.setFontFamilies({SkString("Roboto")});
   text_style.setColor(SK_ColorBLACK);
-  auto builder = sktxt::ParagraphBuilder::make(
-      paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+  auto builder = sktxt::ParagraphBuilder::make(paragraph_style,
+                                               font_collection_, MakeUnicode());
   builder->pushStyle(text_style);
   builder->addText(text);
   builder->pop();
@@ -242,8 +255,8 @@ BENCHMARK_F(SkParagraphFixture, PaintLarge)(benchmark::State& state) {
   sktxt::TextStyle text_style;
   text_style.setFontFamilies({SkString("Roboto")});
   text_style.setColor(SK_ColorBLACK);
-  auto builder = sktxt::ParagraphBuilder::make(
-      paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+  auto builder = sktxt::ParagraphBuilder::make(paragraph_style,
+                                               font_collection_, MakeUnicode());
   builder->pushStyle(text_style);
   builder->addText(text);
   builder->pop();
@@ -268,8 +281,8 @@ BENCHMARK_F(SkParagraphFixture, PaintDecoration)(benchmark::State& state) {
   text_style.setDecoration(static_cast<sktxt::TextDecoration>(
       sktxt::TextDecoration::kLineThrough | sktxt::TextDecoration::kOverline |
       sktxt::TextDecoration::kUnderline));
-  auto builder = sktxt::ParagraphBuilder::make(
-      paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+  auto builder = sktxt::ParagraphBuilder::make(paragraph_style,
+                                               font_collection_, MakeUnicode());
   text_style.setDecorationStyle(sktxt::TextDecorationStyle::kSolid);
   builder->pushStyle(text_style);
   builder->addText(text);
@@ -299,7 +312,7 @@ BENCHMARK_F(SkParagraphFixture, SimpleBuilder)(benchmark::State& state) {
   text_style.setColor(SK_ColorBLACK);
   while (state.KeepRunning()) {
     auto builder = sktxt::ParagraphBuilder::make(
-        paragraph_style, font_collection_, SkUnicodes::ICU::Make());
+        paragraph_style, font_collection_, MakeUnicode());
     builder->pushStyle(text_style);
     builder->addText(text);
     builder->pop();

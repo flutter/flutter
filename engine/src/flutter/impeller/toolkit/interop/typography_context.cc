@@ -4,23 +4,27 @@
 
 #include "impeller/toolkit/interop/typography_context.h"
 
+#include "flutter/txt/src/txt/platform.h"
+#include "impeller/base/validation.h"
+#if !FLUTTER_NO_ICU
 #include <mutex>
 
 #include "flutter/fml/icu_util.h"
-#include "flutter/txt/src/txt/platform.h"
-#include "impeller/base/validation.h"
 #include "impeller/toolkit/interop/embedded_icu_data.h"
+#endif  // !FLUTTER_NO_ICU
 
 namespace impeller::interop {
 
 TypographyContext::TypographyContext()
     : collection_(std::make_shared<txt::FontCollection>()) {
+#if !FLUTTER_NO_ICU
   static std::once_flag sICUInitOnceFlag;
   std::call_once(sICUInitOnceFlag, []() {
     auto icu_data = std::make_unique<fml::NonOwnedMapping>(
         impeller_embedded_icu_data_data, impeller_embedded_icu_data_length);
     fml::icu::InitializeICUFromMapping(std::move(icu_data));
   });
+#endif  // !FLUTTER_NO_ICU
   // The fallback for all fonts. Looks in platform specific locations.
   collection_->SetupDefaultFontManager(0u);
 

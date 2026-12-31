@@ -65,6 +65,9 @@ def get_out_dir(args):
   if args.slimpeller:
     target_dir.append('slimpeller')
 
+  if args.skia_use_apple_unicode:
+    target_dir.append('noicu')
+
   if args.target_dir != '':
     target_dir = [args.target_dir]
 
@@ -449,6 +452,10 @@ def to_gn_args(args):
 
   gn_args.update(setup_rbe(args))
 
+  if args.skia_use_apple_unicode and (get_host_os() != 'mac' or args.web or
+                                      args.target_os not in (None, 'ios', 'mac')):
+    raise Exception('--skia-use-apple-unicode is only supported on iOS and macOS')
+
   # If building for WASM, set the GN args using 'to_gn_wasm_args' as most
   # of the Flutter SDK specific arguments are unused.
   if args.target_os == 'wasm' or args.web:
@@ -483,7 +490,15 @@ def to_gn_args(args):
   gn_args['skia_use_wuffs'] = True
   gn_args['skia_use_expat'] = True
   gn_args['skia_use_fontconfig'] = args.enable_fontconfig
-  gn_args['skia_use_icu'] = True
+  if args.skia_use_apple_unicode:
+    # Text properties come from CoreFoundation; only the ICU BiDi subset stays
+    # linked. The Dart VM drops ICU too, so no icudtl.dat is needed at runtime.
+    gn_args['skia_use_icu'] = False
+    gn_args['skia_use_apple_unicode'] = True
+    gn_args['skia_icu_bidi_third_party_dir'] = '//flutter/third_party/canvaskit/icu_bidi'
+    gn_args['dart_use_icu'] = False
+  else:
+    gn_args['skia_use_icu'] = True
   gn_args['skia_use_xps'] = False  # Flutter does not use XPS
   gn_args['is_official_build'] = True  # Disable Skia test utilities.
   gn_args['android_full_debug'] = args.target_os == 'android' and args.unoptimized
@@ -1131,6 +1146,13 @@ def parse_args(args):
   )
 
   parser.add_argument('--coverage', default=False, action='store_true')
+  parser.add_argument(
+      '--skia-use-apple-unicode',
+      default=False,
+      action='store_true',
+      help='Build iOS or macOS without ICU: Apple Unicode backend for Skia, ' +
+      'Dart without ICU, no icudtl.dat',
+  )
 
   parser.add_argument(
       '--out-dir',

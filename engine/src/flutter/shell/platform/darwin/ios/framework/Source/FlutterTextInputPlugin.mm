@@ -8,10 +8,9 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 
-#include "unicode/uchar.h"
-
 #include "flutter/fml/logging.h"
 #include "flutter/fml/platform/darwin/string_range_sanitization.h"
+#include "flutter/fml/string_conversion.h"
 #import "flutter/shell/platform/darwin/common/InternalFlutterSwiftCommon/InternalFlutterSwiftCommon.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterSharedApplication.h"
 
@@ -86,7 +85,7 @@ static NSString* const kEnableInlinePrediction = @"enableInlinePrediction";
 
 // Determine if the character at `range` of `text` is an emoji.
 static BOOL IsEmoji(NSString* text, NSRange charRange) {
-  UChar32 codePoint;
+  uint32_t codePoint = 0;
   BOOL gotCodePoint = [text getBytes:&codePoint
                            maxLength:sizeof(codePoint)
                           usedLength:NULL
@@ -94,7 +93,7 @@ static BOOL IsEmoji(NSString* text, NSRange charRange) {
                              options:kNilOptions
                                range:charRange
                       remainingRange:NULL];
-  return gotCodePoint && u_hasBinaryProperty(codePoint, UCHAR_EMOJI);
+  return gotCodePoint && fml::IsEmoji(codePoint);
 }
 
 // "TextInputType.none" is a made-up input type that's typically

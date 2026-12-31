@@ -2,6 +2,8 @@
 # Use of this source code is governed by a BSD-style license that can be
 # found in the LICENSE file.
 
+import("//flutter/third_party/skia/gn/skia.gni")
+
 config("harfbuzz_config") {
   include_dirs = [ "src" ]
 }
@@ -26,10 +28,17 @@ config("harfbuzz_flags") {
 
   defines = [
     "HAVE_OT",
-    "HAVE_ICU",
-    "HAVE_ICU_BUILTIN",
     "HB_NO_VISIBILITY",
   ]
+
+  # When using Apple Unicode, HarfBuzz relies entirely on its built-in
+  # UCD tables without pulling in the ICU dependency
+  if (!skia_use_apple_unicode) {
+    defines += [
+      "HAVE_ICU",
+      "HAVE_ICU_BUILTIN",
+    ]
+  }
 
   if (is_linux || is_android || is_fuchsia) {
     defines += [ "HAVE_PTHREAD" ]
@@ -101,8 +110,10 @@ source_set("harfbuzz_sources") {
 
   deps = [
     "//third_party/freetype2",
-    "//third_party/icu:icuuc",
   ]
+  if (!skia_use_apple_unicode) {
+    deps += [ "//third_party/icu:icuuc" ]
+  }
 }
 
 source_set("harfbuzz_subset") {
@@ -186,8 +197,10 @@ source_set("harfbuzz_subset") {
 
   deps = [
     "//third_party/freetype2",
-    "//third_party/icu:icuuc",
   ]
+  if (!skia_use_apple_unicode) {
+    deps += [ "//third_party/icu:icuuc" ]
+  }
 }
 
 source_set("harfbuzz") {

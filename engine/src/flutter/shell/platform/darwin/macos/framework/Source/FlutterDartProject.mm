@@ -126,12 +126,17 @@ static NSString* const kAppBundleIdentifier = @"io.flutter.flutter.app";
     return _ICUDataPath;
   }
 
+#if FLUTTER_NO_ICU
+  // The framework bundles no icudtl.dat; looking for it would only log a failure
+  return nil;
+#else
   NSString* path = [[NSBundle bundleForClass:[self class]] pathForResource:kICUBundlePath
                                                                     ofType:nil];
   if (!path) {
     NSLog(@"Failed to find path for \"%@\"", kICUBundlePath);
   }
   return path;
+#endif
 }
 
 + (NSString*)flutterAssetsNameWithBundle:(NSBundle*)bundle {
