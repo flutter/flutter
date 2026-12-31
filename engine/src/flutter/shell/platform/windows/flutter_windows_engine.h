@@ -496,15 +496,20 @@ class FlutterWindowsEngine {
            FlutterDesktopPluginRegistrarRef>
       plugin_registrar_destruction_callbacks_;
 
-  // The approximate time between vblank events.
-  std::chrono::nanoseconds FrameInterval();
+  // The display's refresh timing, in the engine's clock.
+  struct VsyncTiming {
+    // The time of a v-blank. This can be in the past or in the future.
+    std::chrono::nanoseconds vblank;
+    // The time between v-blanks.
+    std::chrono::nanoseconds interval;
+  };
 
-  // The start time used to align frames.
-  std::chrono::nanoseconds start_time_ = std::chrono::nanoseconds::zero();
+  // Get the display's current refresh timing from the system compositor.
+  VsyncTiming GetVsyncTiming() const;
 
-  // An override of the frame interval used by EngineModifier for testing.
-  std::optional<std::chrono::nanoseconds> frame_interval_override_ =
-      std::nullopt;
+  // The start time of the most recently scheduled frame.
+  std::chrono::nanoseconds last_frame_start_time_ =
+      std::chrono::nanoseconds::zero();
 
   bool semantics_enabled_ = false;
 

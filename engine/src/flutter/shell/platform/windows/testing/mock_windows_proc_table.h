@@ -44,6 +44,11 @@ class MockWindowsProcTable : public WindowsProcTable {
 
   MOCK_METHOD(HRESULT, DwmFlush, (), (const, override));
 
+  MOCK_METHOD(HRESULT,
+              DwmGetCompositionTimingInfo,
+              (DWM_TIMING_INFO * timing_info),
+              (const, override));
+
   MOCK_METHOD(HCURSOR,
               LoadCursor,
               (HINSTANCE instance, LPCWSTR cursor_name),

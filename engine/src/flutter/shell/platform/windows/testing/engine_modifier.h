@@ -48,20 +48,6 @@ class EngineModifier {
     engine_->views_[viewId] = view;
   }
 
-  /// Reset the start_time field that is used to align vsync events.
-  void SetStartTime(uint64_t start_time_nanos) {
-    engine_->start_time_ = std::chrono::nanoseconds(start_time_nanos);
-  }
-
-  /// Override the frame interval to the provided nanosecond interval.
-  ///
-  /// This will prevent the windows engine from delegating to dwm to
-  /// discover the true frame interval, which can vary across machines.
-  void SetFrameInterval(uint64_t frame_interval_nanos) {
-    engine_->frame_interval_override_ =
-        std::optional<std::chrono::nanoseconds>(frame_interval_nanos);
-  }
-
   // Explicitly releases the egl::Manager being used by the
   // FlutterWindowsEngine instance. This should be used if SetEGLManager is
   // used to explicitly set to a non-null value (but not a valid object) to test
