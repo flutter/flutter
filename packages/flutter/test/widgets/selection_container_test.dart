@@ -62,6 +62,51 @@ void main() {
     expect(delegate.selectables.length, 0);
   });
 
+  for (final keepOriginal in <bool>[false, true]) {
+    testWidgets('selection includes text added during a move when the original container '
+        'is ${keepOriginal ? 'updated' : 'disposed'}', (WidgetTester tester) async {
+      final delegate = StaticSelectionContainerDelegate();
+      final replacement = StaticSelectionContainerDelegate();
+      addTearDown(delegate.dispose);
+      addTearDown(replacement.dispose);
+      final GlobalKey contentKey = GlobalKey();
+
+      Future<void> pumpContent({required bool moved}) async {
+        final content = Column(
+          key: contentKey,
+          children: <Widget>[
+            const Text('A'),
+            SizedBox(height: 48.0, child: moved ? const Text('B') : null),
+            const Text('C'),
+            const Text('D'),
+          ],
+        );
+        await pumpContainer(
+          tester,
+          Column(
+            children: <Widget>[
+              if (moved) SelectionContainer(delegate: delegate, child: content),
+              if (!moved || keepOriginal)
+                SelectionContainer(
+                  key: const ValueKey<String>('original'),
+                  delegate: moved ? replacement : delegate,
+                  child: moved ? const SizedBox.shrink() : content,
+                ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await pumpContent(moved: false);
+      delegate.dispatchSelectionEvent(const SelectAllSelectionEvent());
+      expect(delegate.getSelectedContent()!.plainText, 'ACD');
+
+      await pumpContent(moved: true);
+      expect(delegate.getSelectedContent()!.plainText, 'ABCD');
+    });
+  }
+
   testWidgets('Swapping out container delegate does not crash', (WidgetTester tester) async {
     final registrar = TestSelectionRegistrar();
     final delegate = TestContainerDelegate();
