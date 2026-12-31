@@ -1337,10 +1337,13 @@ class FakeExtensionManager extends Fake implements ExtensionManager {
 class FakeExtensionArtifactManager extends Fake implements ExtensionArtifactManager {
   FakeExtensionArtifactManager({
     this.downloadedArtifacts = const <String, ResolvedExtensionArtifact>{},
+    this.errorToThrow,
   });
 
   final Map<String, ResolvedExtensionArtifact> downloadedArtifacts;
+  final Object? errorToThrow;
   bool ensureArtifactsDownloadedCalled = false;
+  bool requestedFailOnError = false;
   bool requestedForce = false;
   Set<String>? requestedArtifactNames;
   Set<BuildMode>? requestedBuildModes;
@@ -1352,6 +1355,7 @@ class FakeExtensionArtifactManager extends Fake implements ExtensionArtifactMana
     Set<String>? artifactNames,
     Set<BuildMode>? buildModes,
     String? extensionName,
+    bool failOnError = false,
     bool force = false,
     Set<String>? targetPlatforms,
   }) async {
@@ -1359,8 +1363,12 @@ class FakeExtensionArtifactManager extends Fake implements ExtensionArtifactMana
     requestedArtifactNames = artifactNames;
     requestedBuildModes = buildModes;
     requestedExtensionName = extensionName;
+    requestedFailOnError = failOnError;
     requestedForce = force;
     requestedTargetPlatforms = targetPlatforms;
+    if (errorToThrow case final Object error) {
+      Error.throwWithStackTrace(error, StackTrace.current);
+    }
     return downloadedArtifacts;
   }
 }

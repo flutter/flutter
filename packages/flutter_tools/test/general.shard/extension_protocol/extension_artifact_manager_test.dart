@@ -1730,21 +1730,39 @@ void main() {
         }),
       ).artifactManager;
 
-      // Aggregate precache (`extensionName: null`) logs clean message and continues.
-      final Map<String, ResolvedExtensionArtifact> precached = await artifactManager
-          .ensureArtifactsDownloaded();
-      expect(downloadCount, 1);
-      expect(precached.keys, equals(const <String>{'healthy_bin'}));
-      expect(
-        logger.warningText,
-        contains(
-          'Failed to query artifacts from extension (package:failing_ext): '
-          'No prebuilt binaries published for engine revision engine_rev_123.',
+      // Aggregate precache (`extensionName: null`) finishes healthy extensions and
+      // surfaces ToolExtensionException via ToolExit instead of exiting 0 with a warning.
+      await expectLater(
+        artifactManager.ensureArtifactsDownloaded(),
+        throwsA(
+          isA<ToolExit>()
+              .having(
+                (ToolExit e) => e.message,
+                'message',
+                contains(
+                  'Failed to query artifacts from extension (package:failing_ext): '
+                  'No prebuilt binaries published for engine revision engine_rev_123.',
+                ),
+              )
+              .having(
+                (ToolExit e) => e.message,
+                'no ToolExtensionException prefix',
+                isNot(contains('ToolExtensionException')),
+              )
+              .having(
+                (ToolExit e) => e.message,
+                'no RpcException prefix',
+                isNot(contains('RpcException')),
+              )
+              .having((ToolExit e) => e.message, 'no error code', isNot(contains('-32001'))),
         ),
       );
-      expect(logger.warningText, isNot(contains('ToolExtensionException')));
-      expect(logger.warningText, isNot(contains('RpcException')));
-      expect(logger.warningText, isNot(contains('-32001')));
+      expect(downloadCount, 1);
+      expect(
+        fs.file('/domain_error_cache/healthy_ext/$contentSha256/healthy_bin').existsSync(),
+        isTrue,
+      );
+      expect(logger.warningText, isEmpty);
 
       // Targeted build/run (`extensionName: 'failing_ext'`) surfaces ToolExit.
       await expectLater(
@@ -1776,7 +1794,7 @@ void main() {
       );
     });
 
-    test('fails fast on malformed listRequiredArtifacts payload for targeted calls while warning on aggregate precache', () async {
+    test('fails fast on malformed listRequiredArtifacts payload for targeted calls and failOnError precache while warning on default aggregate precache', () async {
       void malformedEntryPoint(SendPort sendPort) {
         final channel = IsolateChannel<Object?>.connectSend(sendPort);
         final peer = json_rpc.Peer.withoutJson(channel)
@@ -1806,6 +1824,20 @@ void main() {
         contains(
           'Failed to query artifacts from extension (package:malformed_ext): '
           'FormatException: Invalid artifact dependency list',
+        ),
+      );
+
+      await expectLater(
+        artifactManager.ensureArtifactsDownloaded(failOnError: true),
+        throwsA(
+          isA<ToolExit>().having(
+            (ToolExit e) => e.message,
+            'message',
+            contains(
+              'Failed to query artifacts from extension (package:malformed_ext): '
+              'FormatException: Invalid artifact dependency list',
+            ),
+          ),
         ),
       );
 

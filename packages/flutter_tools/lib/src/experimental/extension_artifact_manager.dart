@@ -184,19 +184,26 @@ class ExtensionArtifactManager {
   ///
   /// When [extensionName] is specified (such as during a targeted `flutter build`
   /// or `flutter run`), any error thrown while querying
-  /// [ArtifactService.listRequiredArtifacts] exits via [ToolExit] (using the
-  /// extension's clean message for [ToolExtensionException]); when
-  /// [extensionName] is `null` (such as during aggregate `flutter precache`),
-  /// workspace member extensions are included during discovery, the error is
-  /// logged as a warning, and remaining extensions continue.
+  /// [ArtifactService.listRequiredArtifacts] fails fast via [ToolExit] (using
+  /// the extension's clean message for [ToolExtensionException]).
+  ///
+  /// When [extensionName] is `null` (such as during `flutter precache`),
+  /// workspace member extensions are included during discovery, and all active
+  /// extensions are processed before surfacing any [ToolExtensionException]
+  /// failures via [ToolExit] (as well as unexpected RPC/payload errors when
+  /// [failOnError] is `true`). When [failOnError] is `false`, unexpected
+  /// non-[ToolExtensionException] errors log a warning and remaining extensions
+  /// continue.
   /// Artifacts whose [ArtifactDependency.name] satisfies [isBuiltInArtifactName]
   /// log a warning and are skipped.
   ///
-  /// When [force] is `true`, existing cached remote artifacts are re-downloaded.
+  /// When [force] is `true`, existing cached remote artifacts are re-downloaded
+  /// and cached local zip archives are re-extracted.
   Future<Map<String, ResolvedExtensionArtifact>> ensureArtifactsDownloaded({
     Set<String>? artifactNames,
     Set<BuildMode>? buildModes,
     String? extensionName,
+    bool failOnError = false,
     bool force = false,
     Set<String>? targetPlatforms,
   }) async {
@@ -230,6 +237,8 @@ class ExtensionArtifactManager {
     final HostPlatform currentHostPlatform = os.hostPlatform;
     final String engineVersion = _engineVersion;
     final String? engineGitRevision = _engineGitRevision;
+    final isTargeted = extensionName != null;
+    final queryErrors = <String>[];
 
     final resolvedArtifacts = <String, ResolvedExtensionArtifact>{};
     final resolvedSpecificity = <String, int>{};
@@ -246,8 +255,10 @@ class ExtensionArtifactManager {
         currentHostPlatform: currentHostPlatform,
         engineGitRevision: engineGitRevision,
         engineVersion: engineVersion,
-        failOnError: extensionName != null,
+        failFast: isTargeted,
+        failOnUnexpectedError: isTargeted || failOnError,
         logger: logger,
+        recordedErrors: queryErrors,
         targetPlatforms: targetPlatforms,
       );
 
@@ -323,6 +334,9 @@ class ExtensionArtifactManager {
         }
       }
     }
+    if (queryErrors.isNotEmpty) {
+      throwToolExit(queryErrors.join('\n'));
+    }
     return resolvedArtifacts;
   }
 
@@ -352,19 +366,22 @@ class ExtensionArtifactManager {
   /// (engine Git commit SHA), [currentHostPlatform], optional [targetPlatforms],
   /// and optional [buildModes].
   ///
-  /// When [ArtifactService.listRequiredArtifacts] fails (including a
-  /// [ToolExtensionException], RPC failure, or malformed payload), throws a
-  /// [ToolExit] if [failOnError] is `true`, or logs a warning and returns an
-  /// empty list otherwise so a single failing extension does not abort artifact
-  /// resolution for other extensions.
+  /// When [failFast] is `true`, throws a [ToolExit] immediately on any error.
+  /// Otherwise, records [ToolExtensionException] failures (and unexpected
+  /// errors when [failOnUnexpectedError] is `true`) in [recordedErrors] so
+  /// remaining extensions can still complete before [ensureArtifactsDownloaded]
+  /// exits via [ToolExit], and logs warnings for unexpected errors when
+  /// [failOnUnexpectedError] is `false`.
   Future<List<ArtifactDependency>> _queryExtensionArtifacts(
     ExtensionConnection ext, {
     required Set<BuildMode>? buildModes,
     required HostPlatform currentHostPlatform,
     required String? engineGitRevision,
     required String engineVersion,
-    required bool failOnError,
+    required bool failFast,
+    required bool failOnUnexpectedError,
     required Logger logger,
+    required List<String> recordedErrors,
     required Set<String>? targetPlatforms,
   }) async {
     try {
@@ -386,17 +403,21 @@ class ExtensionArtifactManager {
       final message = detail.isNotEmpty
           ? 'Failed to query artifacts from extension (package:${ext.extensionName}): $detail'
           : 'Failed to query artifacts from extension (package:${ext.extensionName}).';
-      if (failOnError) {
+      if (failFast) {
         throwToolExit(message);
       }
-      logger.printWarning(message);
+      recordedErrors.add(message);
       return const <ArtifactDependency>[];
     } on Object catch (e) {
       final message = 'Failed to query artifacts from extension (package:${ext.extensionName}): $e';
-      if (failOnError) {
+      if (failFast) {
         throwToolExit(message);
       }
-      logger.printWarning(message);
+      if (failOnUnexpectedError) {
+        recordedErrors.add(message);
+      } else {
+        logger.printWarning(message);
+      }
       return const <ArtifactDependency>[];
     }
   }
