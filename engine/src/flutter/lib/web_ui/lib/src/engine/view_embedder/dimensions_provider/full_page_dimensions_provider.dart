@@ -123,11 +123,17 @@ class FullPageDimensionsProvider extends DimensionsProvider {
   /// keyboard is reported as an inset.
   double _iOSHeight(DomVisualViewport viewport) {
     final DomElement documentElement = domDocument.documentElement!;
-    final double docWidth = documentElement.clientWidth;
     final double docHeight = documentElement.clientHeight;
     final double viewportHeight = viewport.height!;
-    final bool sameOrientation = (viewport.width! - docWidth).abs() < 1;
-    return sameOrientation && viewportHeight - docHeight >= 1 ? viewportHeight : docHeight;
+    return _hasDocumentWidth(viewport) && viewportHeight - docHeight >= 1
+        ? viewportHeight
+        : docHeight;
+  }
+
+  /// Whether the visual viewport has the same width as the document, i.e. it
+  /// isn't a stale value from the previous orientation during a rotation.
+  bool _hasDocumentWidth(DomVisualViewport viewport) {
+    return (viewport.width! - domDocument.documentElement!.clientWidth).abs() < 1;
   }
 
   @override
@@ -136,9 +142,12 @@ class FullPageDimensionsProvider extends DimensionsProvider {
     final double logicalHeight;
 
     if (viewport != null) {
-      if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs && !isEditingOnMobile) {
+      if (ui_web.browser.operatingSystem == ui_web.OperatingSystem.iOs &&
+          (!isEditingOnMobile || !_hasDocumentWidth(viewport))) {
         // Must match computePhysicalSize, or the difference would be reported
-        // as an open keyboard.
+        // as an open keyboard. While editing, a visual viewport left over from
+        // the previous orientation can't be measured against the new size, so
+        // no keyboard is reported until the next resize.
         logicalHeight = _iOSHeight(viewport);
       } else {
         logicalHeight = viewport.height!;
