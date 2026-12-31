@@ -16,6 +16,7 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -472,6 +473,81 @@ public class FlutterViewTest {
     verify(flutterRenderer, times(2)).setViewportMetrics(viewportMetricsCaptor.capture());
     // Confirm that the systemOverlay inset is used because it is the largest of the insets faked.
     validateViewportMetricPadding(viewportMetricsCaptor, 0, 200, 0, 0);
+  }
+
+  @Test
+  @TargetApi(35)
+  @Config(minSdk = API_LEVELS.API_35)
+  public void captionBarPaddingAccountsForFlutterViewPositionInWindow() {
+    try (ActivityScenario<Activity> scenario = ActivityScenario.launch(Activity.class)) {
+      scenario.onActivity(
+          activity -> {
+            FrameLayout parent = new FrameLayout(activity);
+            FlutterView flutterView = new FlutterView(activity);
+            activity.setContentView(parent);
+            parent.addView(flutterView);
+            parent.measure(
+                View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY));
+            parent.layout(0, 0, 300, 500);
+
+            int[] locationInWindow = new int[2];
+            flutterView.getLocationInWindow(locationInWindow);
+            int viewLeft = locationInWindow[0];
+            int viewTop = locationInWindow[1];
+            WindowInsets rootInsets = mock(WindowInsets.class);
+            when(rootInsets.getBoundingRects(WindowInsets.Type.captionBar()))
+                .thenReturn(
+                    Arrays.asList(
+                        new Rect(viewLeft, viewTop, viewLeft + 80, viewTop + 30),
+                        new Rect(viewLeft + 220, viewTop, viewLeft + 300, viewTop + 45)));
+            FlutterViewDelegate delegate = spy(new FlutterViewDelegate());
+            doReturn(rootInsets).when(delegate).getWindowInsets(activity);
+            flutterView.setDelegate(delegate);
+
+            FlutterEngine flutterEngine =
+                spy(new FlutterEngine(ctx, mockFlutterLoader, mockFlutterJni));
+            FlutterRenderer flutterRenderer = spy(new FlutterRenderer(mockFlutterJni));
+            when(flutterEngine.getRenderer()).thenReturn(flutterRenderer);
+            flutterView.attachToFlutterEngine(flutterEngine);
+
+            flutterView.onApplyWindowInsets(new WindowInsets.Builder().build());
+            assertEquals(45, flutterView.getViewportMetrics().viewPaddingTop);
+            clearInvocations(flutterRenderer);
+            clearInvocations(delegate);
+
+            // Moving the parent changes FlutterView's window position without changing its bounds.
+            parent.layout(0, 20, 300, 520);
+            flutterView.getViewTreeObserver().dispatchOnGlobalLayout();
+            assertEquals(25, flutterView.getViewportMetrics().viewPaddingTop);
+            verify(flutterRenderer).setViewportMetrics(flutterView.getViewportMetrics());
+            clearInvocations(flutterRenderer);
+            flutterView.getViewTreeObserver().dispatchOnGlobalLayout();
+            verify(flutterRenderer, never()).setViewportMetrics(any());
+
+            parent.layout(0, 45, 300, 545);
+            flutterView.getViewTreeObserver().dispatchOnGlobalLayout();
+            assertEquals(0, flutterView.getViewportMetrics().viewPaddingTop);
+            verify(delegate, never()).getWindowInsets(activity);
+
+            WindowInsets statusBarInsets =
+                new WindowInsets.Builder()
+                    .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, 12, 0, 0))
+                    .build();
+            flutterView.onApplyWindowInsets(statusBarInsets);
+            parent.layout(0, 40, 300, 540);
+            flutterView.getViewTreeObserver().dispatchOnGlobalLayout();
+            assertEquals(12, flutterView.getViewportMetrics().viewPaddingTop);
+
+            parent.layout(0, 20, 300, 520);
+            flutterView.getViewTreeObserver().dispatchOnGlobalLayout();
+            assertEquals(25, flutterView.getViewportMetrics().viewPaddingTop);
+            when(rootInsets.getBoundingRects(WindowInsets.Type.captionBar()))
+                .thenReturn(Collections.emptyList());
+            flutterView.onApplyWindowInsets(statusBarInsets);
+            assertEquals(12, flutterView.getViewportMetrics().viewPaddingTop);
+          });
+    }
   }
 
   @SuppressWarnings("deprecation")
