@@ -57,6 +57,7 @@ CompositorContext::~CompositorContext() = default;
 
 void CompositorContext::BeginFrame(ScopedFrame& frame,
                                    bool enable_instrumentation) {
+  frame_id_++;
   if (enable_instrumentation) {
     raster_time_.Start();
   }

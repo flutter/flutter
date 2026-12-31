@@ -7,6 +7,7 @@
 
 #include "flutter/flow/compositor_context.h"
 #include "flutter/flow/layers/container_layer.h"
+#include "flutter/flow/layers/texture_layer.h"
 #include "flutter/flow/raster_cache.h"
 #include "flutter/flow/testing/mock_layer.h"
 #include "flutter/fml/macros.h"
@@ -314,6 +315,57 @@ TEST_F(LayerTreeTest, FlattenInitializesContexts) {
       });
   layer_tree->Flatten(DlRect::MakeWH(100, 100), /*texture_registry=*/nullptr,
                       /*gr_context=*/nullptr, fake_aiks);
+}
+
+namespace {
+
+class FrameIdTexture : public Texture {
+ public:
+  FrameIdTexture() : Texture(/*id=*/1) {}
+
+  void Paint(PaintContext& context,
+             const DlRect& bounds,
+             bool freeze,
+             const DlImageSampling sampling) override {
+    frame_ids.push_back(context.frame_id);
+  }
+
+  void OnGrContextCreated() override {}
+  void OnGrContextDestroyed() override {}
+  void MarkNewFrameAvailable() override {}
+  void OnTextureUnregistered() override {}
+
+  std::vector<uint64_t> frame_ids;
+};
+
+}  // namespace
+
+TEST_F(LayerTreeTest, TexturesReceiveTheSameFrameIdWithinAFrame) {
+  CompositorContext compositor_context;
+  auto texture = std::make_shared<FrameIdTexture>();
+  compositor_context.texture_registry()->RegisterTexture(texture);
+
+  auto root = std::make_shared<ContainerLayer>();
+  for (int i = 0; i < 2; i++) {
+    root->Add(std::make_shared<TextureLayer>(DlPoint(), DlSize(8, 8),
+                                             texture->Id(), /*freeze=*/false,
+                                             DlImageSampling::kLinear));
+  }
+  auto layer_tree = BuildLayerTree(root);
+
+  for (int i = 0; i < 2; i++) {
+    DisplayListBuilder builder;
+    auto frame = compositor_context.AcquireFrame(
+        nullptr, &builder, nullptr, DlMatrix(), false, true, nullptr, nullptr);
+    layer_tree->Preroll(*frame);
+    layer_tree->Paint(*frame);
+  }
+  EXPECT_THAT(texture->frame_ids, ::testing::ElementsAre(1, 1, 2, 2));
+
+  // Flattening doesn't belong to a compositor frame.
+  layer_tree->Flatten(DlRect::MakeWH(8, 8),
+                      compositor_context.texture_registry());
+  EXPECT_EQ(texture->frame_ids.back(), 0u);
 }
 
 }  // namespace testing

@@ -106,6 +106,9 @@ struct PaintContext {
 
   bool impeller_enabled = false;
   impeller::AiksContext* aiks_context;
+
+  // See |Texture::PaintContext::frame_id|.
+  uint64_t frame_id = 0;
 };
 
 // Represents a single composited layer. Created on the UI thread but then

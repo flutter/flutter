@@ -65,6 +65,7 @@ void TextureLayer::Paint(PaintContext& context) const {
       .gr_context = context.gr_context,
       .aiks_context = context.aiks_context,
       .paint = context.state_stack.fill(paint),
+      .frame_id = context.frame_id,
   };
   texture->Paint(ctx, paint_bounds(), freeze_, sampling_);
 }

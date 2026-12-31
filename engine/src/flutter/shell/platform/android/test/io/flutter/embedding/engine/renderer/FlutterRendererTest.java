@@ -647,13 +647,13 @@ public class FlutterRendererTest {
     assertEquals(4, produced.getHeight());
     assertEquals(1, texture.numImageReaders());
     assertEquals(0, texture.numImages());
-    assertEquals(3, texture.pendingDequeuedImages());
+    assertEquals(2, texture.pendingDequeuedImages());
 
     // Returns null image when no more images are queued.
     assertNull(texture.acquireLatestImage());
     assertEquals(1, texture.numImageReaders());
     assertEquals(0, texture.numImages());
-    assertEquals(3, texture.pendingDequeuedImages());
+    assertEquals(2, texture.pendingDequeuedImages());
   }
 
   @Test
@@ -695,7 +695,7 @@ public class FlutterRendererTest {
 
     // 3
     produced = texture.acquireLatestImage();
-    assertEquals(3, texture.pendingDequeuedImages());
+    assertEquals(2, texture.pendingDequeuedImages());
 
     canvas = surface.lockHardwareCanvas();
     canvas.drawARGB(255, 255, 0, 0);
@@ -704,7 +704,7 @@ public class FlutterRendererTest {
 
     // 4
     produced = texture.acquireLatestImage();
-    assertEquals(3, texture.pendingDequeuedImages());
+    assertEquals(2, texture.pendingDequeuedImages());
   }
 
   @Test

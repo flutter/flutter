@@ -34,8 +34,16 @@ void ImageExternalTexture::Paint(PaintContext& context,
     return;
   }
   Attach(context);
-  const bool should_process_frame = !freeze;
+  // Take at most one new image per frame. The producer relies on this to know
+  // when the GPU is done with the images it handed out earlier. It also keeps
+  // every copy of the texture in a frame showing the same image.
+  const bool already_processed =
+      context.frame_id != 0 && context.frame_id == last_processed_frame_id_;
+  const bool should_process_frame = !freeze && !already_processed;
   if (should_process_frame) {
+    if (context.frame_id != 0) {
+      last_processed_frame_id_ = context.frame_id;
+    }
     ProcessFrame(context, ToSkRect(bounds));
   }
   if (dl_image_) {
