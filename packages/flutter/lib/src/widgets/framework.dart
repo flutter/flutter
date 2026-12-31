@@ -5375,8 +5375,11 @@ abstract class Element extends DiagnosticableTree implements BuildContext {
   // we should be adding the element back into the list when it's reactivated.
   bool _inDirtyList = false;
 
-  // Whether we've already built or not. Set in [rebuild].
+  // Whether we've already logged a build. Set in _debugReportRebuild.
   bool _debugBuiltOnce = false;
+
+  // Whether rebuild is already reporting this element's current update.
+  bool _debugRebuildInProgress = false;
 
   /// Marks the element as dirty and adds it to the global list of widgets to
   /// rebuild in the next frame.
@@ -5554,23 +5557,15 @@ abstract class Element extends DiagnosticableTree implements BuildContext {
     if (_lifecycleState != _ElementLifecycle.active || (!_dirty && !force)) {
       return;
     }
-    assert(() {
-      debugOnRebuildDirtyWidget?.call(this, _debugBuiltOnce);
-      if (debugPrintRebuildDirtyWidgets) {
-        if (!_debugBuiltOnce) {
-          debugPrint('Building $this');
-          _debugBuiltOnce = true;
-        } else {
-          debugPrint('Rebuilding $this');
-        }
-      }
-      return true;
-    }());
+    assert(_debugReportRebuild());
     assert(_lifecycleState == _ElementLifecycle.active);
     assert(owner!._debugStateLocked);
     Element? debugPreviousBuildTarget;
+    var debugPreviousRebuildInProgress = false;
     assert(() {
       debugPreviousBuildTarget = owner!._debugCurrentBuildTarget;
+      debugPreviousRebuildInProgress = _debugRebuildInProgress;
+      _debugRebuildInProgress = true;
       owner!._debugCurrentBuildTarget = this;
       return true;
     }());
@@ -5578,6 +5573,7 @@ abstract class Element extends DiagnosticableTree implements BuildContext {
       performRebuild();
     } finally {
       assert(() {
+        _debugRebuildInProgress = debugPreviousRebuildInProgress;
         owner!._debugElementWasRebuilt(this);
         assert(owner!._debugCurrentBuildTarget == this);
         owner!._debugCurrentBuildTarget = debugPreviousBuildTarget;
@@ -5585,6 +5581,19 @@ abstract class Element extends DiagnosticableTree implements BuildContext {
       }());
     }
     assert(!_dirty);
+  }
+
+  bool _debugReportRebuild({bool useShortDescription = false}) {
+    debugOnRebuildDirtyWidget?.call(this, _debugBuiltOnce);
+    if (debugPrintRebuildDirtyWidgets) {
+      if (!_debugBuiltOnce) {
+        debugPrint('Building ${useShortDescription ? toStringShort() : this}');
+        _debugBuiltOnce = true;
+      } else {
+        debugPrint('Rebuilding $this');
+      }
+    }
+    return true;
   }
 
   /// Cause the widget to update itself.
@@ -6861,6 +6870,9 @@ abstract class RenderObjectElement extends Element {
     }());
     assert(slot == newSlot);
     attachRenderObject(newSlot);
+    // Subclasses may not have initialized their children yet, so avoid
+    // traversing them when describing this element.
+    assert(_debugReportRebuild(useShortDescription: true));
     super.performRebuild(); // clears the "dirty" flag
   }
 
@@ -6872,6 +6884,8 @@ abstract class RenderObjectElement extends Element {
       _debugUpdateRenderObjectOwner();
       return true;
     }());
+    // Updates performed from within rebuild have already been reported there.
+    assert(_debugRebuildInProgress || _debugReportRebuild());
     _performRebuild(); // calls widget.updateRenderObject()
   }
 

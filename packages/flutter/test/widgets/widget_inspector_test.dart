@@ -4500,6 +4500,66 @@ class _TestWidgetInspectorService extends TestWidgetInspectorService {
     );
 
     testWidgets(
+      'ext.flutter.inspector.trackRebuildDirtyWidgets includes render object widgets',
+      (WidgetTester tester) async {
+        Widget buildWidget(Color color) => ColoredBox(color: color);
+
+        await tester.pumpWidget(buildWidget(const Color(0xFFFF0000)));
+        service.setSelection(tester.element(find.byType(ColoredBox)), 'my-group');
+        final jsonObject =
+            (await service.testExtension(
+                  WidgetInspectorServiceExtensions.getSelectedWidget.name,
+                  <String, String>{'objectGroup': 'my-group'},
+                ))!
+                as Map<String, Object?>;
+        final creationLocation = jsonObject['creationLocation']! as Map<String, Object?>;
+        final file = creationLocation['file']! as String;
+        final List<String> segments = Uri.parse(file).pathSegments;
+        service.resetPubRootDirectories();
+        await service.testExtension(
+          WidgetInspectorServiceExtensions.addPubRootDirectories.name,
+          <String, String>{'arg0': '/${segments.take(segments.length - 2).join('/')}'},
+        );
+        await service.testBoolExtension(
+          WidgetInspectorServiceExtensions.trackRebuildDirtyWidgets.name,
+          <String, String>{'enabled': 'true'},
+        );
+        await tester.pump();
+        final List<Map<Object, Object?>> events = service.dispatchedEvents(
+          'Flutter.RebuiltWidgets',
+        );
+        events.clear();
+
+        await tester.pumpWidget(buildWidget(const Color(0xFF0000FF)));
+        expect(events, hasLength(1));
+        final Map<Object, Object?> event = events.single;
+        final data = event['events']! as List<int>;
+        expect(data, hasLength(2));
+        expect(data[1], 1);
+        final locations =
+            (await service.testExtension(
+                  WidgetInspectorServiceExtensions.widgetLocationIdMap.name,
+                  <String, String>{},
+                ))!
+                as Map<String, Object?>;
+        final fileLocations = locations[file]! as Map<String, Object?>;
+        final ids = fileLocations['ids']! as List<dynamic>;
+        final names = fileLocations['names']! as List<dynamic>;
+        expect(names[ids.indexOf(data[0])], 'ColoredBox');
+
+        await service.testBoolExtension(
+          WidgetInspectorServiceExtensions.trackRebuildDirtyWidgets.name,
+          <String, String>{'enabled': 'false'},
+        );
+        events.clear();
+        await tester.pumpWidget(buildWidget(const Color(0xFF00FF00)));
+        expect(events, isEmpty);
+      },
+      // [intended] Test requires --track-widget-creation flag.
+      skip: !WidgetInspectorService.instance.isWidgetCreationTracked(),
+    );
+
+    testWidgets(
       'ext.flutter.inspector.trackRebuildDirtyWidgets',
       (WidgetTester tester) async {
         service.rebuildCount = 0;
@@ -4549,7 +4609,7 @@ class _TestWidgetInspectorService extends TestWidgetInspectorService {
         Map<Object, Object?> event = removeLastEvent(rebuildEvents);
         expect(event['startTime'], isA<int>());
         var data = event['events']! as List<int>;
-        expect(data.length, equals(14));
+        expect(data.length, equals(18));
         final int numDataEntries = data.length ~/ 2;
         var newLocations = event['newLocations']! as Map<String, List<int>>;
         expect(newLocations, isNotNull);
@@ -4560,12 +4620,13 @@ class _TestWidgetInspectorService extends TestWidgetInspectorService {
         expect(fileLocationsMap.length, equals(1));
         expect(fileLocationsMap.keys.first, equals(file));
         final List<int> locationsForFile = newLocations[file]!;
-        expect(locationsForFile.length, equals(21));
+        expect(locationsForFile.length, equals(27));
         final int numLocationEntries = locationsForFile.length ~/ 3;
         expect(numLocationEntries, equals(numDataEntries));
         final Map<String, List<Object?>> locations = fileLocationsMap[file]!;
         expect(locations.length, equals(4));
-        expect(locations['ids']!.length, equals(7));
+        expect(locations['ids']!.length, equals(9));
+        expect(locations['names'], containsAll(<String>['Column', 'Stack']));
 
         final knownLocations = <int, _CreationLocation>{};
         _addToKnownLocationsMap(knownLocations: knownLocations, newLocations: fileLocationsMap);
@@ -4577,8 +4638,14 @@ class _TestWidgetInspectorService extends TestWidgetInspectorService {
           totalCount += count;
           maxCount = max(maxCount, count);
           expect(knownLocations, contains(id));
+          switch (knownLocations[id]!.name) {
+            case 'Column':
+              expect(count, 1);
+            case 'Stack':
+              expect(count, 6);
+          }
         }
-        expect(totalCount, equals(27));
+        expect(totalCount, equals(34));
         // The creation locations that were rebuilt the most were rebuilt 6 times
         // as there are 6 instances of the ClockText widget.
         expect(maxCount, equals(6));
