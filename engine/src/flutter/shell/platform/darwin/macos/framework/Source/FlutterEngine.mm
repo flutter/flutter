@@ -569,6 +569,10 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
                          selector:@selector(sendUserLocales)
                              name:NSCurrentLocaleDidChangeNotification
                            object:nil];
+  [notificationCenter addObserver:self
+                         selector:@selector(onSettingsChanged:)
+                             name:NSCurrentLocaleDidChangeNotification
+                           object:nil];
 
   _platformViewController = [[FlutterPlatformViewController alloc] init];
   // The macOS compositor must be initialized in the initializer because it is
@@ -1171,6 +1175,9 @@ static void SetThreadPriority(FlutterThreadPriority priority) {
 }
 
 - (void)onSettingsChanged:(NSNotification*)notification {
+  if (!self.running) {
+    return;
+  }
   // TODO(jonahwilliams): https://github.com/flutter/flutter/issues/32015.
   NSString* brightness =
       [[NSUserDefaults standardUserDefaults] stringForKey:@"AppleInterfaceStyle"];

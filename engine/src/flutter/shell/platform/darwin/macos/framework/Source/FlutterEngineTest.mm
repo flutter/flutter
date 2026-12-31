@@ -1493,6 +1493,51 @@ TEST_F(FlutterEngineTest, ReportsHourFormat) {
   [channelMock stopMocking];
 }
 
+TEST_F(FlutterEngineTest, UpdatesHourFormatOnLocaleChange) {
+  __block BOOL expectedValue = YES;
+
+  // Set up mocks.
+  id channelMock = OCMClassMock([FlutterBasicMessageChannel class]);
+  OCMStub([channelMock messageChannelWithName:@"flutter/settings"
+                              binaryMessenger:[OCMArg any]
+                                        codec:[OCMArg any]])
+      .andReturn(channelMock);
+  __block int messageCount = 0;
+  OCMStub([channelMock sendMessage:[OCMArg any]]).andDo((^(NSInvocation* invocation) {
+    __weak id message;
+    [invocation getArgument:&message atIndex:2];
+    EXPECT_EQ(message[@"alwaysUse24HourFormat"], @(expectedValue));
+    messageCount++;
+  }));
+
+  id mockHourFormat = OCMClassMock([FlutterHourFormat class]);
+  OCMStub([mockHourFormat isAlwaysUse24HourFormat]).andDo((^(NSInvocation* invocation) {
+    [invocation setReturnValue:&expectedValue];
+  }));
+
+  id engineMock = CreateMockFlutterEngine(nil);
+  EXPECT_TRUE([engineMock runWithEntrypoint:@"main"]);
+  EXPECT_EQ(messageCount, 1);
+
+  // Simulate system locale / 24-hour time format change while running.
+  expectedValue = NO;
+  [[NSNotificationCenter defaultCenter] postNotificationName:NSCurrentLocaleDidChangeNotification
+                                                      object:nil];
+  EXPECT_EQ(messageCount, 2);
+
+  expectedValue = YES;
+  [[NSNotificationCenter defaultCenter] postNotificationName:NSCurrentLocaleDidChangeNotification
+                                                      object:nil];
+  EXPECT_EQ(messageCount, 3);
+
+  [engineMock shutDownEngine];
+
+  // Clean up mocks.
+  [mockHourFormat stopMocking];
+  [engineMock stopMocking];
+  [channelMock stopMocking];
+}
+
 TEST_F(FlutterEngineTest, PluginRegistrarViewForIdentifierSingleView) {
   NSString* fixtures = @(flutter::testing::GetFixturesPath());
   FlutterDartProject* project = [[FlutterDartProject alloc]
