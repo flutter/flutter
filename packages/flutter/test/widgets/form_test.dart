@@ -3,12 +3,158 @@
 // found in the LICENSE file.
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'editable_text_tester.dart';
+
+Widget _buildTextFormField({
+  Key? key,
+  String? initialValue,
+  TextEditingController? controller,
+  FocusNode? focusNode,
+  FormFieldSetter<String>? onSaved,
+  FormFieldValidator<String>? validator,
+  AutovalidateMode? autovalidateMode,
+  String? forceErrorText,
+  bool autofocus = false,
+  int? maxLength,
+  MaxLengthEnforcement? maxLengthEnforcement,
+  TextInputAction? textInputAction,
+}) {
+  return _TestTextFormField(
+    key: key,
+    initialValue: initialValue,
+    controller: controller,
+    focusNode: focusNode,
+    onSaved: onSaved,
+    validator: validator,
+    autovalidateMode: autovalidateMode,
+    forceErrorText: forceErrorText,
+    autofocus: autofocus,
+    maxLength: maxLength,
+    maxLengthEnforcement: maxLengthEnforcement,
+    textInputAction: textInputAction,
+  );
+}
+
+class _TestTextFormField extends FormField<String> {
+  _TestTextFormField({
+    super.key,
+    String? initialValue,
+    this.controller,
+    FocusNode? focusNode,
+    super.onSaved,
+    super.validator,
+    super.autovalidateMode,
+    super.forceErrorText,
+    bool autofocus = false,
+    int? maxLength,
+    MaxLengthEnforcement? maxLengthEnforcement,
+    TextInputAction? textInputAction,
+  }) : super(
+         initialValue: controller != null ? controller.text : (initialValue ?? ''),
+         builder: (FormFieldState<String> field) {
+           final state = field as _TestTextFormFieldState;
+           final String? errorText = field.errorText;
+           return Column(
+             mainAxisSize: MainAxisSize.min,
+             children: <Widget>[
+               TestTextField(
+                 autofocus: autofocus,
+                 focusNode: focusNode,
+                 controller: state._effectiveController,
+                 onChanged: field.didChange,
+                 inputFormatters: maxLength != null
+                     ? <TextInputFormatter>[
+                         LengthLimitingTextInputFormatter(
+                           maxLength,
+                           maxLengthEnforcement: maxLengthEnforcement,
+                         ),
+                       ]
+                     : null,
+                 textInputAction: textInputAction,
+               ),
+               if (errorText != null) Text(errorText),
+             ],
+           );
+         },
+       );
+
+  final TextEditingController? controller;
+
+  @override
+  FormFieldState<String> createState() => _TestTextFormFieldState();
+}
+
+class _TestTextFormFieldState extends FormFieldState<String> {
+  TextEditingController? _controller;
+  late final String? _initialValue;
+
+  TextEditingController get _effectiveController => _testFormField.controller ?? _controller!;
+
+  _TestTextFormField get _testFormField => super.widget as _TestTextFormField;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_testFormField.controller == null) {
+      _controller = TextEditingController(text: widget.initialValue);
+    } else {
+      _testFormField.controller!.addListener(_handleControllerChanged);
+    }
+    _initialValue = widget.initialValue;
+  }
+
+  @override
+  void didUpdateWidget(_TestTextFormField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_testFormField.controller != oldWidget.controller) {
+      oldWidget.controller?.removeListener(_handleControllerChanged);
+      _testFormField.controller?.addListener(_handleControllerChanged);
+
+      if (oldWidget.controller != null && _testFormField.controller == null) {
+        _controller = TextEditingController.fromValue(oldWidget.controller!.value);
+      }
+      if (_testFormField.controller != null) {
+        setValue(_testFormField.controller!.text);
+        if (oldWidget.controller == null) {
+          _controller!.dispose();
+          _controller = null;
+        }
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _testFormField.controller?.removeListener(_handleControllerChanged);
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChange(String? value) {
+    super.didChange(value);
+    if (_effectiveController.text != value) {
+      _effectiveController.value = TextEditingValue(text: value ?? '');
+    }
+  }
+
+  @override
+  void reset() {
+    _effectiveController.value = TextEditingValue(text: _initialValue ?? '');
+    super.reset();
+  }
+
+  void _handleControllerChanged() {
+    if (_effectiveController.text != value) {
+      didChange(_effectiveController.text);
+    }
+  }
+}
 
 void main() {
   testWidgets('onSaved callback is called', (WidgetTester tester) async {
@@ -16,22 +162,14 @@ void main() {
     String? fieldValue;
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  child: TextFormField(
-                    onSaved: (String? value) {
-                      fieldValue = value;
-                    },
-                  ),
-                ),
-              ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            child: _buildTextFormField(
+              onSaved: (String? value) {
+                fieldValue = value;
+              },
             ),
           ),
         ),
@@ -43,7 +181,7 @@ void main() {
     expect(fieldValue, isNull);
 
     Future<void> checkText(String testValue) async {
-      await tester.enterText(find.byType(TextFormField), testValue);
+      await tester.enterText(find.byType(TestTextField), testValue);
       formKey.currentState!.save();
       // Pumping is unnecessary because callback happens regardless of frames.
       expect(fieldValue, equals(testValue));
@@ -57,21 +195,13 @@ void main() {
     String? fieldValue;
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  child: TestTextField(
-                    onChanged: (String value) {
-                      fieldValue = value;
-                    },
-                  ),
-                ),
-              ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            child: TestTextField(
+              onChanged: (String value) {
+                fieldValue = value;
+              },
             ),
           ),
         ),
@@ -97,7 +227,7 @@ void main() {
     var resetCalled = false;
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: Form(
           key: formKey,
           child: FormField<String>(
@@ -125,20 +255,12 @@ void main() {
     String? errorText(String? value) => '${value ?? ''}/error';
 
     Widget builder(AutovalidateMode autovalidateMode) {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  autovalidateMode: autovalidateMode,
-                  child: TextFormField(validator: errorText),
-                ),
-              ),
-            ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            autovalidateMode: autovalidateMode,
+            child: _buildTextFormField(validator: errorText),
           ),
         ),
       );
@@ -150,7 +272,7 @@ void main() {
     Future<void> checkErrorText(String testValue) async {
       formKey.currentState!.reset();
       await tester.pumpWidget(builder(AutovalidateMode.disabled));
-      await tester.enterText(find.byType(TextFormField), testValue);
+      await tester.enterText(find.byType(TestTextField), testValue);
       await tester.pump();
 
       // We have to manually validate if we're not autovalidating.
@@ -162,7 +284,7 @@ void main() {
       // Try again with autovalidation. Should validate immediately.
       formKey.currentState!.reset();
       await tester.pumpWidget(builder(AutovalidateMode.always));
-      await tester.enterText(find.byType(TextFormField), testValue);
+      await tester.enterText(find.byType(TestTextField), testValue);
       await tester.pump();
 
       expect(find.text(errorText(testValue)!), findsOneWidget);
@@ -186,22 +308,17 @@ void main() {
     testWidgets(test.testName, (WidgetTester tester) async {
       final formKey = GlobalKey<FormState>();
       await tester.pumpWidget(
-        MaterialApp(
+        TestWidgetsApp(
           home: MediaQuery(
             data: MediaQueryData(supportsAnnounce: test.supportsAnnounce),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Center(
-                child: Material(
-                  child: Form(
-                    key: formKey,
-                    child: Column(
-                      children: <Widget>[
-                        TextFormField(validator: (_) => 'First error message'),
-                        TextFormField(validator: (_) => 'Second error message'),
-                      ],
-                    ),
-                  ),
+            child: Center(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  children: <Widget>[
+                    _buildTextFormField(validator: (_) => 'First error message'),
+                    _buildTextFormField(validator: (_) => 'Second error message'),
+                  ],
                 ),
               ),
             ),
@@ -209,7 +326,7 @@ void main() {
         ),
       );
       formKey.currentState!.reset();
-      await tester.enterText(find.byType(TextFormField).first, '');
+      await tester.enterText(find.byType(TestTextField).first, '');
       await tester.pump();
 
       // Manually validate.
@@ -241,32 +358,24 @@ void main() {
     String? validator(String? s) => s == validString ? null : 'Error text';
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  child: ListView(
-                    children: <Widget>[
-                      TextFormField(
-                        key: fieldKey1,
-                        initialValue: validString,
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.always,
-                      ),
-                      TextFormField(
-                        key: fieldKey2,
-                        initialValue: validString,
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.always,
-                      ),
-                    ],
-                  ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            child: ListView(
+              children: <Widget>[
+                _buildTextFormField(
+                  key: fieldKey1,
+                  initialValue: validString,
+                  validator: validator,
+                  autovalidateMode: AutovalidateMode.always,
                 ),
-              ),
+                _buildTextFormField(
+                  key: fieldKey2,
+                  initialValue: validString,
+                  validator: validator,
+                  autovalidateMode: AutovalidateMode.always,
+                ),
+              ],
             ),
           ),
         ),
@@ -288,32 +397,24 @@ void main() {
     String? validator(String? s) => s == validString ? null : 'Error text';
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  child: ListView(
-                    children: <Widget>[
-                      TextFormField(
-                        key: fieldKey1,
-                        initialValue: validString,
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.disabled,
-                      ),
-                      TextFormField(
-                        key: fieldKey2,
-                        initialValue: '',
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.disabled,
-                      ),
-                    ],
-                  ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            child: ListView(
+              children: <Widget>[
+                _buildTextFormField(
+                  key: fieldKey1,
+                  initialValue: validString,
+                  validator: validator,
+                  autovalidateMode: AutovalidateMode.disabled,
                 ),
-              ),
+                _buildTextFormField(
+                  key: fieldKey2,
+                  initialValue: '',
+                  validator: validator,
+                  autovalidateMode: AutovalidateMode.disabled,
+                ),
+              ],
             ),
           ),
         ),
@@ -339,39 +440,31 @@ void main() {
     String? validator(String? s) => s == validString ? null : 'Error text';
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  child: ListView(
-                    children: <Widget>[
-                      TextFormField(
-                        key: validFieldsKey,
-                        initialValue: validString,
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.disabled,
-                      ),
-                      TextFormField(
-                        key: invalidFieldsKey,
-                        initialValue: invalidString,
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.disabled,
-                      ),
-                      TextFormField(
-                        key: invalidFieldsKey,
-                        initialValue: invalidString,
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.disabled,
-                      ),
-                    ],
-                  ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            child: ListView(
+              children: <Widget>[
+                _buildTextFormField(
+                  key: validFieldsKey,
+                  initialValue: validString,
+                  validator: validator,
+                  autovalidateMode: AutovalidateMode.disabled,
                 ),
-              ),
+                _buildTextFormField(
+                  key: invalidFieldsKey,
+                  initialValue: invalidString,
+                  validator: validator,
+                  autovalidateMode: AutovalidateMode.disabled,
+                ),
+                _buildTextFormField(
+                  key: invalidFieldsKey,
+                  initialValue: invalidString,
+                  validator: validator,
+                  autovalidateMode: AutovalidateMode.disabled,
+                ),
+              ],
             ),
           ),
         ),
@@ -406,30 +499,25 @@ void main() {
     String? validator(String? s) => s == validString ? null : 'error';
 
     Widget builder() {
-      return MaterialApp(
+      return TestWidgetsApp(
         home: MediaQuery(
           data: const MediaQueryData(supportsAnnounce: true),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  child: ListView(
-                    children: <Widget>[
-                      TextFormField(
-                        initialValue: validString,
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.disabled,
-                      ),
-                      TextFormField(
-                        initialValue: '',
-                        validator: validator,
-                        autovalidateMode: AutovalidateMode.disabled,
-                      ),
-                    ],
+          child: Center(
+            child: Form(
+              key: formKey,
+              child: ListView(
+                children: <Widget>[
+                  _buildTextFormField(
+                    initialValue: validString,
+                    validator: validator,
+                    autovalidateMode: AutovalidateMode.disabled,
                   ),
-                ),
+                  _buildTextFormField(
+                    initialValue: '',
+                    validator: validator,
+                    autovalidateMode: AutovalidateMode.disabled,
+                  ),
+                ],
               ),
             ),
           ),
@@ -535,31 +623,23 @@ void main() {
     }
   });
 
-  testWidgets('Multiple TextFormFields communicate', (WidgetTester tester) async {
+  testWidgets('Multiple FormFields communicate', (WidgetTester tester) async {
     final formKey = GlobalKey<FormState>();
     final fieldKey = GlobalKey<FormFieldState<String>>();
     // Input 2's validator depends on a input 1's value.
     String? errorText(String? input) => '${fieldKey.currentState!.value}/error';
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  autovalidateMode: AutovalidateMode.always,
-                  child: ListView(
-                    children: <Widget>[
-                      TextFormField(key: fieldKey),
-                      TextFormField(validator: errorText),
-                    ],
-                  ),
-                ),
-              ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            autovalidateMode: AutovalidateMode.always,
+            child: ListView(
+              children: <Widget>[
+                _buildTextFormField(key: fieldKey),
+                _buildTextFormField(validator: errorText),
+              ],
             ),
           ),
         ),
@@ -569,7 +649,7 @@ void main() {
     await tester.pumpWidget(builder());
 
     Future<void> checkErrorText(String testValue) async {
-      await tester.enterText(find.byType(TextFormField).first, testValue);
+      await tester.enterText(find.byType(TestTextField).first, testValue);
       await tester.pump();
 
       // Check for a new Text widget with our error text.
@@ -588,25 +668,17 @@ void main() {
     final inputKey = GlobalKey<FormFieldState<String>>();
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  child: TextFormField(key: inputKey, initialValue: 'hello'),
-                ),
-              ),
-            ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            child: _buildTextFormField(key: inputKey, initialValue: 'hello'),
           ),
         ),
       );
     }
 
     await tester.pumpWidget(builder());
-    await tester.showKeyboard(find.byType(TextFormField));
+    await tester.showKeyboard(find.byType(TestTextField));
 
     // initial value should be loaded into keyboard editing state
     expect(tester.testTextInput.editingState, isNotNull);
@@ -618,7 +690,7 @@ void main() {
 
     // sanity check, make sure we can still edit the text and everything updates
     expect(inputKey.currentState!.value, equals(initialValue));
-    await tester.enterText(find.byType(TextFormField), 'world');
+    await tester.enterText(find.byType(TestTextField), 'world');
     await tester.pump();
     expect(inputKey.currentState!.value, equals('world'));
     expect(editableText.widget.controller.text, equals('world'));
@@ -631,25 +703,17 @@ void main() {
     final inputKey = GlobalKey<FormFieldState<String>>();
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  child: TextFormField(key: inputKey, controller: controller),
-                ),
-              ),
-            ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            child: _buildTextFormField(key: inputKey, controller: controller),
           ),
         ),
       );
     }
 
     await tester.pumpWidget(builder());
-    await tester.showKeyboard(find.byType(TextFormField));
+    await tester.showKeyboard(find.byType(TestTextField));
 
     // initial value should be loaded into keyboard editing state
     expect(tester.testTextInput.editingState, isNotNull);
@@ -662,36 +726,28 @@ void main() {
 
     // sanity check, make sure we can still edit the text and everything updates
     expect(inputKey.currentState!.value, equals(initialValue));
-    await tester.enterText(find.byType(TextFormField), 'world');
+    await tester.enterText(find.byType(TestTextField), 'world');
     await tester.pump();
     expect(inputKey.currentState!.value, equals('world'));
     expect(editableText.widget.controller.text, equals('world'));
     expect(controller.text, equals('world'));
   });
 
-  testWidgets('TextFormField resets to its initial value', (WidgetTester tester) async {
+  testWidgets('FormField resets to its initial value', (WidgetTester tester) async {
     final formKey = GlobalKey<FormState>();
     final inputKey = GlobalKey<FormFieldState<String>>();
     final controller = TextEditingController(text: 'Plover');
     addTearDown(controller.dispose);
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  child: TextFormField(
-                    key: inputKey,
-                    controller: controller,
-                    // initialValue is 'Plover'
-                  ),
-                ),
-              ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            child: _buildTextFormField(
+              key: inputKey,
+              controller: controller,
+              // initialValue is 'Plover'
             ),
           ),
         ),
@@ -699,7 +755,7 @@ void main() {
     }
 
     await tester.pumpWidget(builder());
-    await tester.showKeyboard(find.byType(TextFormField));
+    await tester.showKeyboard(find.byType(TestTextField));
     final EditableTextState editableText = tester.state(find.byType(EditableText));
 
     // overwrite initial value.
@@ -733,18 +789,10 @@ void main() {
       return StatefulBuilder(
         builder: (BuildContext context, StateSetter setter) {
           setState = setter;
-          return MaterialApp(
-            home: MediaQuery(
-              data: const MediaQueryData(),
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: Center(
-                  child: Material(
-                    child: Form(
-                      child: TextFormField(key: inputKey, controller: currentController),
-                    ),
-                  ),
-                ),
+          return TestWidgetsApp(
+            home: Center(
+              child: Form(
+                child: _buildTextFormField(key: inputKey, controller: currentController),
               ),
             ),
           );
@@ -753,7 +801,7 @@ void main() {
     }
 
     await tester.pumpWidget(builder());
-    await tester.showKeyboard(find.byType(TextFormField));
+    await tester.showKeyboard(find.byType(TestTextField));
 
     // verify initially empty.
     expect(tester.testTextInput.editingState, isNotNull);
@@ -776,7 +824,7 @@ void main() {
     expect(inputKey.currentState!.value, equals('Wobble'));
 
     // verify changes to the field text update the form value and controller1.
-    await tester.enterText(find.byType(TextFormField), 'Wibble');
+    await tester.enterText(find.byType(TestTextField), 'Wibble');
     await tester.pump();
     expect(inputKey.currentState!.value, equals('Wibble'));
     expect(editableText.widget.controller.text, equals('Wibble'));
@@ -817,7 +865,7 @@ void main() {
     expect(controller1.text, equals('Plugh'));
 
     // verify that changes to the field text update the form value but not the previous controllers.
-    await tester.enterText(find.byType(TextFormField), 'Plover');
+    await tester.enterText(find.byType(TestTextField), 'Plover');
     await tester.pump();
     expect(inputKey.currentState!.value, equals('Plover'));
     expect(editableText.widget.controller.text, equals('Plover'));
@@ -825,36 +873,26 @@ void main() {
     expect(controller2.text, equals('Xyzzy'));
   });
 
-  testWidgets('No crash when a TextFormField is removed from the tree', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('No crash when a FormField is removed from the tree', (WidgetTester tester) async {
     final formKey = GlobalKey<FormState>();
     String? fieldValue;
 
     Widget builder(bool remove) {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  child: remove
-                      ? Container()
-                      : TextFormField(
-                          autofocus: true,
-                          onSaved: (String? value) {
-                            fieldValue = value;
-                          },
-                          validator: (String? value) {
-                            return (value == null || value.isEmpty) ? null : 'yes';
-                          },
-                        ),
-                ),
-              ),
-            ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            child: remove
+                ? Container()
+                : _buildTextFormField(
+                    autofocus: true,
+                    onSaved: (String? value) {
+                      fieldValue = value;
+                    },
+                    validator: (String? value) {
+                      return (value == null || value.isEmpty) ? null : 'yes';
+                    },
+                  ),
           ),
         ),
       );
@@ -865,7 +903,7 @@ void main() {
     expect(fieldValue, isNull);
     expect(formKey.currentState!.validate(), isTrue);
 
-    await tester.enterText(find.byType(TextFormField), 'Test');
+    await tester.enterText(find.byType(TestTextField), 'Test');
     await tester.pumpWidget(builder(false));
 
     // Form wasn't saved yet.
@@ -895,24 +933,16 @@ void main() {
       String? errorText(String? value) => '$value/error';
 
       Widget builder() {
-        return MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Center(
-                child: Material(
-                  child: FormField<String>(
-                    initialValue: 'foo',
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    builder: (FormFieldState<String> state) {
-                      formFieldState = state;
-                      return Container();
-                    },
-                    validator: errorText,
-                  ),
-                ),
-              ),
+        return TestWidgetsApp(
+          home: Center(
+            child: FormField<String>(
+              initialValue: 'foo',
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              builder: (FormFieldState<String> state) {
+                formFieldState = state;
+                return Container();
+              },
+              validator: errorText,
             ),
           ),
         );
@@ -934,24 +964,16 @@ void main() {
       String? errorText(String? value) => (value == null || value.isEmpty) ? 'Required' : null;
 
       Widget builder() {
-        return MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Center(
-                child: Material(
-                  child: FormField<String>(
-                    initialValue: 'foo',
-                    autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-                    builder: (FormFieldState<String> state) {
-                      formFieldState = state;
-                      return Container();
-                    },
-                    validator: errorText,
-                  ),
-                ),
-              ),
+        return TestWidgetsApp(
+          home: Center(
+            child: FormField<String>(
+              initialValue: 'foo',
+              autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+              builder: (FormFieldState<String> state) {
+                formFieldState = state;
+                return Container();
+              },
+              validator: errorText,
             ),
           ),
         );
@@ -974,29 +996,19 @@ void main() {
       String? errorText(String? value) => (value == null || value.isEmpty) ? 'Required' : null;
 
       Widget builder() {
-        return MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Center(
-                child: Material(
-                  child: FormField<String>(
-                    autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-                    builder: (FormFieldState<String> state) {
-                      formFieldState = state;
-                      return Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Container(),
-                          if (state.errorText != null) Text(state.errorText!),
-                        ],
-                      );
-                    },
-                    validator: errorText,
-                  ),
-                ),
-              ),
+        return TestWidgetsApp(
+          home: Center(
+            child: FormField<String>(
+              autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+              builder: (FormFieldState<String> state) {
+                formFieldState = state;
+                final String? errorText = state.errorText;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[Container(), if (errorText != null) Text(errorText)],
+                );
+              },
+              validator: errorText,
             ),
           ),
         );
@@ -1027,24 +1039,16 @@ void main() {
     String? errorText(String? value) => '$value/error';
 
     Widget builder() {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: FormField<String>(
-                  initialValue: 'foo',
-                  autovalidateMode: AutovalidateMode.always,
-                  builder: (FormFieldState<String> state) {
-                    formFieldState = state;
-                    return Container();
-                  },
-                  validator: errorText,
-                ),
-              ),
-            ),
+      return TestWidgetsApp(
+        home: Center(
+          child: FormField<String>(
+            initialValue: 'foo',
+            autovalidateMode: AutovalidateMode.always,
+            builder: (FormFieldState<String> state) {
+              formFieldState = state;
+              return Container();
+            },
+            validator: errorText,
           ),
         ),
       );
@@ -1061,21 +1065,16 @@ void main() {
       String? errorText(String? value) => 'error/$value';
 
       Widget builder() {
-        return MaterialApp(
-          home: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  child: Column(
-                    children: <Widget>[
-                      TextFormField(initialValue: initialValue, validator: errorText),
-                      TextFormField(initialValue: initialValue, validator: errorText),
-                      TextFormField(initialValue: initialValue, validator: errorText),
-                    ],
-                  ),
-                ),
+        return TestWidgetsApp(
+          home: Center(
+            child: Form(
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              child: Column(
+                children: <Widget>[
+                  _buildTextFormField(initialValue: initialValue, validator: errorText),
+                  _buildTextFormField(initialValue: initialValue, validator: errorText),
+                  _buildTextFormField(initialValue: initialValue, validator: errorText),
+                ],
               ),
             ),
           ),
@@ -1092,7 +1091,7 @@ void main() {
 
       // Set a empty string into the first form field to
       // trigger the fields validators.
-      await tester.enterText(find.byType(TextFormField).first, '');
+      await tester.enterText(find.byType(TestTextField).first, '');
       await tester.pump();
 
       // Now we expect the errors to be shown for the first Text Field and
@@ -1108,16 +1107,11 @@ void main() {
       String? errorText(String? value) => 'error/$value';
 
       Widget builder() {
-        return MaterialApp(
-          home: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  autovalidateMode: AutovalidateMode.always,
-                  child: TextFormField(validator: errorText),
-                ),
-              ),
+        return TestWidgetsApp(
+          home: Center(
+            child: Form(
+              autovalidateMode: AutovalidateMode.always,
+              child: _buildTextFormField(validator: errorText),
             ),
           ),
         );
@@ -1140,21 +1134,12 @@ void main() {
       String? errorText(String? value) => '$value/error';
 
       Widget builder() {
-        return MaterialApp(
-          theme: ThemeData(),
-          home: MediaQuery(
-            data: const MediaQueryData(),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Center(
-                child: Form(
-                  key: formState,
-                  autovalidateMode: AutovalidateMode.onUserInteraction,
-                  child: Material(
-                    child: TextFormField(initialValue: 'foo', validator: errorText),
-                  ),
-                ),
-              ),
+        return TestWidgetsApp(
+          home: Center(
+            child: Form(
+              key: formState,
+              autovalidateMode: AutovalidateMode.onUserInteraction,
+              child: _buildTextFormField(initialValue: 'foo', validator: errorText),
             ),
           ),
         );
@@ -1165,7 +1150,7 @@ void main() {
       // No error text is visible yet.
       expect(find.text(errorText('foo')!), findsNothing);
 
-      await tester.enterText(find.byType(TextFormField), 'bar');
+      await tester.enterText(find.byType(TestTextField), 'bar');
       await tester.pumpAndSettle();
       await tester.pump();
       expect(find.text(errorText('bar')!), findsOneWidget);
@@ -1184,21 +1169,12 @@ void main() {
       String? errorText(String? value) => (value == null || value.isEmpty) ? 'Required' : null;
 
       Widget builder() {
-        return MaterialApp(
-          theme: ThemeData(),
-          home: MediaQuery(
-            data: const MediaQueryData(),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Center(
-                child: Form(
-                  key: formState,
-                  autovalidateMode: AutovalidateMode.onUserInteractionIfError,
-                  child: Material(
-                    child: TextFormField(initialValue: 'foo', validator: errorText),
-                  ),
-                ),
-              ),
+        return TestWidgetsApp(
+          home: Center(
+            child: Form(
+              key: formState,
+              autovalidateMode: AutovalidateMode.onUserInteractionIfError,
+              child: _buildTextFormField(initialValue: 'foo', validator: errorText),
             ),
           ),
         );
@@ -1210,12 +1186,12 @@ void main() {
       expect(find.text('Required'), findsNothing);
 
       // User types valid input 'bar' → autovalidate is disabled → still no error.
-      await tester.enterText(find.byType(TextFormField), 'bar');
+      await tester.enterText(find.byType(TestTextField), 'bar');
       await tester.pump();
       expect(find.text('Required'), findsNothing);
 
       // Clear the input (invalid).
-      await tester.enterText(find.byType(TextFormField), '');
+      await tester.enterText(find.byType(TestTextField), '');
       await tester.pump();
 
       // Manually submit form to show the initial error (AutovalidateMode is now active).
@@ -1227,7 +1203,7 @@ void main() {
       expect(find.text('Required'), findsOneWidget);
 
       // Now user interacts again with valid text ('baz') → validation auto-runs and clears the error.
-      await tester.enterText(find.byType(TextFormField), 'baz');
+      await tester.enterText(find.byType(TestTextField), 'baz');
       await tester.pump();
       expect(find.text('Required'), findsNothing);
 
@@ -1238,7 +1214,7 @@ void main() {
       expect(find.text('Required'), findsNothing);
 
       // Resetting should clear form (already cleared, but a safety check).
-      await tester.enterText(find.byType(TextFormField), '');
+      await tester.enterText(find.byType(TestTextField), '');
       formState.currentState!.reset();
       await tester.pump();
       expect(find.text('Required'), findsNothing);
@@ -1252,26 +1228,17 @@ void main() {
     final formKey = GlobalKey<FormState>();
     String? fieldValue;
 
-    final Widget widget = MaterialApp(
-      home: MediaQuery(
-        data: const MediaQueryData(),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Center(
-            child: Material(
-              child: Form(
-                key: formKey,
-                child: TextFormField(
-                  maxLength: 5,
-                  maxLengthEnforcement: MaxLengthEnforcement.truncateAfterCompositionEnds,
-                  onSaved: (String? value) {
-                    fieldValue = value;
-                  },
-                  validator: (String? value) =>
-                      (value != null && value.length > 5) ? 'Exceeded' : null,
-                ),
-              ),
-            ),
+    final Widget widget = TestWidgetsApp(
+      home: Center(
+        child: Form(
+          key: formKey,
+          child: _buildTextFormField(
+            maxLength: 5,
+            maxLengthEnforcement: MaxLengthEnforcement.truncateAfterCompositionEnds,
+            onSaved: (String? value) {
+              fieldValue = value;
+            },
+            validator: (String? value) => (value != null && value.length > 5) ? 'Exceeded' : null,
           ),
         ),
       ),
@@ -1297,16 +1264,8 @@ void main() {
   ) async {
     final fieldKey = GlobalKey<FormFieldState<String>>();
 
-    final Widget widget = MaterialApp(
-      home: MediaQuery(
-        data: const MediaQueryData(),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Center(
-            child: Material(child: TextFormField(key: fieldKey)),
-          ),
-        ),
-      ),
+    final Widget widget = TestWidgetsApp(
+      home: Center(child: _buildTextFormField(key: fieldKey)),
     );
 
     await tester.pumpWidget(widget);
@@ -1319,16 +1278,8 @@ void main() {
   ) async {
     final fieldKey = GlobalKey<FormFieldState<String>>();
 
-    final Widget widget = MaterialApp(
-      home: MediaQuery(
-        data: const MediaQueryData(),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Center(
-            child: Material(child: TextFormField(key: fieldKey)),
-          ),
-        ),
-      ),
+    final Widget widget = TestWidgetsApp(
+      home: Center(child: _buildTextFormField(key: fieldKey)),
     );
 
     await tester.pumpWidget(widget);
@@ -1337,7 +1288,7 @@ void main() {
     expect(fieldKey.currentState!.hasInteractedByUser, isFalse);
 
     // after entering text, the field has been interacted with
-    await tester.enterText(find.byType(TextFormField), 'foo');
+    await tester.enterText(find.byType(TestTextField), 'foo');
     expect(fieldKey.currentState!.hasInteractedByUser, isTrue);
   });
 
@@ -1346,16 +1297,8 @@ void main() {
   ) async {
     final fieldKey = GlobalKey<FormFieldState<String>>();
 
-    final Widget widget = MaterialApp(
-      home: MediaQuery(
-        data: const MediaQueryData(),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Center(
-            child: Material(child: TextFormField(key: fieldKey)),
-          ),
-        ),
-      ),
+    final Widget widget = TestWidgetsApp(
+      home: Center(child: _buildTextFormField(key: fieldKey)),
     );
 
     await tester.pumpWidget(widget);
@@ -1364,7 +1307,7 @@ void main() {
     expect(fieldKey.currentState!.hasInteractedByUser, isFalse);
 
     // after entering text, the field has been interacted with
-    await tester.enterText(find.byType(TextFormField), 'foo');
+    await tester.enterText(find.byType(TestTextField), 'foo');
     expect(fieldKey.currentState!.hasInteractedByUser, isTrue);
 
     // after resetting the field, it has not been interacted with again
@@ -1376,19 +1319,11 @@ void main() {
     const forceErrorText = 'Forcing error.';
 
     Widget builder(AutovalidateMode autovalidateMode) {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  autovalidateMode: autovalidateMode,
-                  child: TextFormField(forceErrorText: forceErrorText),
-                ),
-              ),
-            ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            autovalidateMode: autovalidateMode,
+            child: _buildTextFormField(forceErrorText: forceErrorText),
           ),
         ),
       );
@@ -1405,21 +1340,13 @@ void main() {
       const forceErrorText = 'Forcing error';
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Center(
-                child: Material(
-                  child: Form(
-                    key: formKey,
-                    child: TextFormField(
-                      forceErrorText: forceErrorText,
-                      validator: (String? value) => null,
-                    ),
-                  ),
-                ),
+        TestWidgetsApp(
+          home: Center(
+            child: Form(
+              key: formKey,
+              child: _buildTextFormField(
+                forceErrorText: forceErrorText,
+                validator: (String? value) => null,
               ),
             ),
           ),
@@ -1441,20 +1368,12 @@ void main() {
     final formKey = GlobalKey<FormState>();
     const errorText = 'Forcing Error Text';
     Widget builder(AutovalidateMode autovalidateMode, String? forceErrorText) {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  autovalidateMode: autovalidateMode,
-                  child: TextFormField(forceErrorText: forceErrorText),
-                ),
-              ),
-            ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            autovalidateMode: autovalidateMode,
+            child: _buildTextFormField(forceErrorText: forceErrorText),
           ),
         ),
       );
@@ -1477,25 +1396,17 @@ void main() {
     var didCallValidator = false;
 
     Widget builder(AutovalidateMode autovalidateMode) {
-      return MaterialApp(
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Material(
-                child: Form(
-                  key: formKey,
-                  autovalidateMode: autovalidateMode,
-                  child: TextFormField(
-                    forceErrorText: forceErrorText,
-                    validator: (String? value) {
-                      didCallValidator = true;
-                      return validatorErrorText;
-                    },
-                  ),
-                ),
-              ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            autovalidateMode: autovalidateMode,
+            child: _buildTextFormField(
+              forceErrorText: forceErrorText,
+              validator: (String? value) {
+                didCallValidator = true;
+                return validatorErrorText;
+              },
             ),
           ),
         ),
@@ -1546,19 +1457,11 @@ void main() {
       return StatefulBuilder(
         builder: (BuildContext context, StateSetter setter) {
           setState = setter;
-          return MaterialApp(
-            home: MediaQuery(
-              data: const MediaQueryData(),
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: Center(
-                  child: Material(
-                    child: Form(
-                      key: formKey,
-                      child: TextFormField(validator: useValidator ? validator : null),
-                    ),
-                  ),
-                ),
+          return TestWidgetsApp(
+            home: Center(
+              child: Form(
+                key: formKey,
+                child: _buildTextFormField(validator: useValidator ? validator : null),
               ),
             ),
           );
@@ -1569,7 +1472,7 @@ void main() {
     await tester.pumpWidget(builder());
 
     // Start with no validator.
-    await tester.enterText(find.byType(TextFormField), '');
+    await tester.enterText(find.byType(TestTextField), '');
     await tester.pump();
     formKey.currentState!.validate();
     await tester.pump();
@@ -1599,25 +1502,16 @@ void main() {
     String? errorText(String? value) => '$value/error';
 
     Widget builder() {
-      return MaterialApp(
-        theme: ThemeData(),
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Form(
-                key: formKey,
-                autovalidateMode: AutovalidateMode.onUnfocus,
-                child: Material(
-                  child: Column(
-                    children: <Widget>[
-                      TextFormField(initialValue: 'bar', validator: errorText),
-                      TextFormField(initialValue: 'bar', validator: errorText),
-                    ],
-                  ),
-                ),
-              ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            autovalidateMode: AutovalidateMode.onUnfocus,
+            child: Column(
+              children: <Widget>[
+                _buildTextFormField(initialValue: 'bar', validator: errorText),
+                _buildTextFormField(initialValue: 'bar', validator: errorText),
+              ],
             ),
           ),
         ),
@@ -1629,24 +1523,24 @@ void main() {
     // No error text is visible yet.
     expect(find.text(errorText('foo')!), findsNothing);
 
-    // Enter text in the first TextFormField.
-    await tester.enterText(find.byType(TextFormField).first, 'foo');
+    // Enter text in the first field.
+    await tester.enterText(find.byType(TestTextField).first, 'foo');
     await tester.pumpAndSettle();
 
     // No error text is visible yet.
     expect(find.text(errorText('foo')!), findsNothing);
 
-    // Tap on the second TextFormField to trigger validation.
-    // This should trigger validation for the first TextFormField as well.
-    await tester.tap(find.byType(TextFormField).last);
+    // Tap on the second field to trigger validation.
+    // This should trigger validation for the first field as well.
+    await tester.tap(find.byType(TestTextField).last);
     await tester.pumpAndSettle();
 
-    // Verify that the error text is displayed for the first TextFormField.
+    // Verify that the error text is displayed for the first field.
     expect(find.text(errorText('foo')!), findsOneWidget);
     expect(find.text(errorText('bar')!), findsNothing);
 
-    // Tap on the first TextFormField to trigger validation.
-    await tester.tap(find.byType(TextFormField).first);
+    // Tap on the first field to trigger validation.
+    await tester.tap(find.byType(TestTextField).first);
     await tester.pumpAndSettle();
 
     // Verify that the both error texts are displayed.
@@ -1659,33 +1553,24 @@ void main() {
     String? errorText(String? value) => '$value/error';
 
     Widget builder() {
-      return MaterialApp(
-        theme: ThemeData(),
-        home: MediaQuery(
-          data: const MediaQueryData(),
-          child: Directionality(
-            textDirection: TextDirection.ltr,
-            child: Center(
-              child: Form(
-                key: formKey,
-                autovalidateMode: AutovalidateMode.onUnfocus,
-                child: Material(
-                  child: Column(
-                    children: <Widget>[
-                      TextFormField(
-                        autovalidateMode: AutovalidateMode.always,
-                        initialValue: 'foo',
-                        validator: errorText,
-                      ),
-                      TextFormField(
-                        autovalidateMode: AutovalidateMode.disabled,
-                        initialValue: 'bar',
-                        validator: errorText,
-                      ),
-                    ],
-                  ),
+      return TestWidgetsApp(
+        home: Center(
+          child: Form(
+            key: formKey,
+            autovalidateMode: AutovalidateMode.onUnfocus,
+            child: Column(
+              children: <Widget>[
+                _buildTextFormField(
+                  autovalidateMode: AutovalidateMode.always,
+                  initialValue: 'foo',
+                  validator: errorText,
                 ),
-              ),
+                _buildTextFormField(
+                  autovalidateMode: AutovalidateMode.disabled,
+                  initialValue: 'bar',
+                  validator: errorText,
+                ),
+              ],
             ),
           ),
         ),
@@ -1694,25 +1579,25 @@ void main() {
 
     await tester.pumpWidget(builder());
 
-    // Verify that the error text is displayed for the first TextFormField.
+    // Verify that the error text is displayed for the first field.
     expect(find.text(errorText('foo')!), findsOneWidget);
 
-    // Enter text in the TextFormField.
-    await tester.enterText(find.byType(TextFormField).first, 'foo');
+    // Enter text in the first field.
+    await tester.enterText(find.byType(TestTextField).first, 'foo');
     await tester.pumpAndSettle();
 
-    // Click in the second TextFormField to trigger validation.
-    await tester.tap(find.byType(TextFormField).last);
+    // Click in the second field to trigger validation.
+    await tester.tap(find.byType(TestTextField).last);
     await tester.pumpAndSettle();
 
-    // No error text is visible yet for the second TextFormField.
+    // No error text is visible yet for the second field.
     expect(find.text(errorText('bar')!), findsNothing);
 
-    // Now click in the first TextFormField to trigger validation for the second TextFormField.
-    await tester.tap(find.byType(TextFormField).first);
+    // Now click in the first field to trigger validation for the second field.
+    await tester.tap(find.byType(TestTextField).first);
     await tester.pumpAndSettle();
 
-    // Verify that the error text is displayed for the second TextFormField.
+    // Verify that the error text is displayed for the second field.
     expect(find.text(errorText('bar')!), findsOneWidget);
   });
 
@@ -1729,27 +1614,19 @@ void main() {
     final controller2 = TextEditingController();
     addTearDown(controller2.dispose);
 
-    final Widget widget = MaterialApp(
-      home: MediaQuery(
-        data: const MediaQueryData(),
-        child: Directionality(
-          textDirection: TextDirection.ltr,
-          child: Center(
-            child: Material(
-              child: Form(
-                key: formKey,
-                child: Column(
-                  children: <Widget>[
-                    TextFormField(
-                      focusNode: focusNode1,
-                      controller: controller1,
-                      textInputAction: TextInputAction.next,
-                    ),
-                    TextFormField(focusNode: focusNode2, controller: controller2),
-                  ],
-                ),
+    final Widget widget = TestWidgetsApp(
+      home: Center(
+        child: Form(
+          key: formKey,
+          child: Column(
+            children: <Widget>[
+              _buildTextFormField(
+                focusNode: focusNode1,
+                controller: controller1,
+                textInputAction: TextInputAction.next,
               ),
-            ),
+              _buildTextFormField(focusNode: focusNode2, controller: controller2),
+            ],
           ),
         ),
       ),
@@ -1757,7 +1634,7 @@ void main() {
 
     await tester.pumpWidget(widget);
 
-    await tester.showKeyboard(find.byType(TextFormField).first);
+    await tester.showKeyboard(find.byType(TestTextField).first);
     await tester.testTextInput.receiveAction(TextInputAction.next);
     await tester.pumpAndSettle();
 
@@ -1770,18 +1647,15 @@ void main() {
     String errorText(String? value) => '$value/error';
 
     await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(),
+      TestWidgetsApp(
         home: Center(
           child: Form(
             autovalidateMode: AutovalidateMode.always,
-            child: Material(
-              child: Column(
-                children: <Widget>[
-                  TextFormField(initialValue: 'foo', validator: errorText),
-                  TextFormField(initialValue: 'bar', validator: errorText),
-                ],
-              ),
+            child: Column(
+              children: <Widget>[
+                _buildTextFormField(initialValue: 'foo', validator: errorText),
+                _buildTextFormField(initialValue: 'bar', validator: errorText),
+              ],
             ),
           ),
         ),
@@ -1808,18 +1682,16 @@ void main() {
     String errorText(String? value) => '$value/error';
 
     await tester.pumpWidget(
-      MaterialApp(
+      TestWidgetsApp(
         home: Center(
           child: Form(
             key: formKey,
             autovalidateMode: AutovalidateMode.onUnfocus,
-            child: Material(
-              child: Column(
-                children: <Widget>[
-                  TextFormField(key: fieldKey, initialValue: 'foo', validator: errorText),
-                  TextFormField(initialValue: 'bar', validator: errorText),
-                ],
-              ),
+            child: Column(
+              children: <Widget>[
+                _buildTextFormField(key: fieldKey, initialValue: 'foo', validator: errorText),
+                _buildTextFormField(initialValue: 'bar', validator: errorText),
+              ],
             ),
           ),
         ),
@@ -1853,33 +1725,25 @@ void main() {
     Future<void> pumpWidget() async {
       formKey.currentState?.reset();
       await tester.pumpWidget(
-        MaterialApp(
-          home: MediaQuery(
-            data: const MediaQueryData(),
-            child: Directionality(
-              textDirection: TextDirection.ltr,
-              child: Center(
-                child: Material(
-                  child: Form(
-                    key: formKey,
-                    autovalidateMode: AutovalidateMode.always,
-                    child: TextFormField(validator: (String? value) => errorText),
-                  ),
-                ),
-              ),
+        TestWidgetsApp(
+          home: Center(
+            child: Form(
+              key: formKey,
+              autovalidateMode: AutovalidateMode.always,
+              child: _buildTextFormField(validator: (String? value) => errorText),
             ),
           ),
         ),
       );
 
-      await tester.enterText(find.byType(TextFormField), 'Hello');
+      await tester.enterText(find.byType(TestTextField), 'Hello');
       await tester.pump();
     }
 
     // Test valid case
     await pumpWidget();
     expect(
-      tester.getSemantics(find.byType(TextFormField).last),
+      tester.getSemantics(find.byType(_TestTextFormField).last),
       isSemantics(
         isTextField: true,
         isFocusable: true,
@@ -1891,7 +1755,7 @@ void main() {
     errorText = 'Error';
     await pumpWidget();
     expect(
-      tester.getSemantics(find.byType(TextFormField).last),
+      tester.getSemantics(find.byType(_TestTextFormField).last),
       isSemantics(
         isTextField: true,
         isFocusable: true,
@@ -1977,11 +1841,9 @@ void main() {
     String errorText(String? value) => '$value/error';
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Form(
-            child: TextFormField(key: fieldKey, initialValue: 'foo', validator: errorText),
-          ),
+      TestWidgetsApp(
+        home: Form(
+          child: _buildTextFormField(key: fieldKey, initialValue: 'foo', validator: errorText),
         ),
       ),
     );
@@ -2004,16 +1866,14 @@ void main() {
     String errorText(String? value) => '$value/error';
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Form(
-            key: formKey,
-            child: Column(
-              children: <Widget>[
-                TextFormField(initialValue: 'foo', validator: errorText),
-                TextFormField(initialValue: 'bar', validator: errorText),
-              ],
-            ),
+      TestWidgetsApp(
+        home: Form(
+          key: formKey,
+          child: Column(
+            children: <Widget>[
+              _buildTextFormField(initialValue: 'foo', validator: errorText),
+              _buildTextFormField(initialValue: 'bar', validator: errorText),
+            ],
           ),
         ),
       ),
@@ -2042,16 +1902,14 @@ void main() {
     final formKey = GlobalKey<FormState>();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Form(
-            key: formKey,
-            child: Column(
-              children: <Widget>[
-                TextFormField(initialValue: 'A'),
-                TextFormField(initialValue: 'B'),
-              ],
-            ),
+      TestWidgetsApp(
+        home: Form(
+          key: formKey,
+          child: Column(
+            children: <Widget>[
+              _buildTextFormField(initialValue: 'A'),
+              _buildTextFormField(initialValue: 'B'),
+            ],
           ),
         ),
       ),
@@ -2068,16 +1926,14 @@ void main() {
     String errorText(String? value) => '$value/error';
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Form(
-            key: formKey,
-            child: Column(
-              children: <Widget>[
-                TextFormField(initialValue: 'foo', validator: errorText),
-                TextFormField(initialValue: 'bar', validator: errorText),
-              ],
-            ),
+      TestWidgetsApp(
+        home: Form(
+          key: formKey,
+          child: Column(
+            children: <Widget>[
+              _buildTextFormField(initialValue: 'foo', validator: errorText),
+              _buildTextFormField(initialValue: 'bar', validator: errorText),
+            ],
           ),
         ),
       ),
@@ -2100,12 +1956,10 @@ void main() {
     String errorText(String? value) => '$value/error';
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Form(
-            key: formKey,
-            child: TextFormField(initialValue: 'foo', validator: errorText),
-          ),
+      TestWidgetsApp(
+        home: Form(
+          key: formKey,
+          child: _buildTextFormField(initialValue: 'foo', validator: errorText),
         ),
       ),
     );
@@ -2125,40 +1979,33 @@ void main() {
     final formKey = GlobalKey<FormState>();
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Form(
-            key: formKey,
-            child: Column(
-              children: <Widget>[
-                TextFormField(key: const ValueKey('name'), initialValue: 'Name'),
-                TextFormField(key: const ValueKey('email'), initialValue: 'Email'),
-                FormField<int>(
-                  key: const ValueKey('age'),
-                  initialValue: 18,
-                  builder: (field) => const SizedBox.shrink(),
-                ),
-                DropdownButtonFormField<String>(
-                  key: const ValueKey('animal'),
-                  initialValue: 'cat',
-                  items: const [
-                    DropdownMenuItem(value: 'dog', child: SizedBox.shrink()),
-                    DropdownMenuItem(value: 'cat', child: SizedBox.shrink()),
-                    DropdownMenuItem(value: 'bird', child: SizedBox.shrink()),
-                  ],
-                  onChanged: (_) {},
-                ),
-              ],
-            ),
+      TestWidgetsApp(
+        home: Form(
+          key: formKey,
+          child: Column(
+            children: <Widget>[
+              _buildTextFormField(key: const ValueKey<String>('name'), initialValue: 'Name'),
+              _buildTextFormField(key: const ValueKey<String>('email'), initialValue: 'Email'),
+              FormField<int>(
+                key: const ValueKey<String>('age'),
+                initialValue: 18,
+                builder: (FormFieldState<int> field) => const SizedBox.shrink(),
+              ),
+              FormField<String>(
+                key: const ValueKey<String>('animal'),
+                initialValue: 'cat',
+                builder: (FormFieldState<String> field) => const SizedBox.shrink(),
+              ),
+            ],
           ),
         ),
       ),
     );
 
-    Map<String, dynamic> collectData() {
-      return {
-        for (final field in formKey.currentState!.fields)
-          if (field.widget.key case ValueKey<String>(:final value)) value: field.value,
+    Map<String, Object?> collectData() {
+      return <String, Object?>{
+        for (final FormFieldState<Object?> field in formKey.currentState!.fields)
+          if (field.widget.key case ValueKey<String>(:final String value)) value: field.value,
       };
     }
 
@@ -2171,7 +2018,7 @@ void main() {
 
     FormFieldState<T> field<T>(String key) => formKey.currentState!.fields
         .whereType<FormFieldState<T>>()
-        .singleWhere((f) => f.widget.key == ValueKey(key));
+        .singleWhere((FormFieldState<T> f) => f.widget.key == ValueKey<String>(key));
 
     field<String>('name').didChange('New Name');
     field<String>('email').didChange('new@email.com');
