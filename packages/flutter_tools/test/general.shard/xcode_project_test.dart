@@ -91,6 +91,48 @@ void main() {
       );
     });
 
+    // Regression test for https://github.com/flutter/flutter/issues/192715.
+    test('host app files are in the renamed source directory', () {
+      final fs = MemoryFileSystem.test();
+      final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
+      project.hostAppRoot.childDirectory('Hello.xcodeproj').createSync(recursive: true);
+      project.hostAppRoot.childDirectory('Hello').createSync();
+      // Earlier versions of the tool may have generated this directory.
+      project.hostAppRoot.childDirectory('Runner').createSync();
+
+      expect(project.defaultHostInfoPlist.path, 'app_name/ios/Hello/Info.plist');
+      expect(project.appDelegateSwift.path, 'app_name/ios/Hello/AppDelegate.swift');
+      expect(project.appDelegateObjcImplementation.path, 'app_name/ios/Hello/AppDelegate.m');
+      expect(project.appDelegateObjcHeader.path, 'app_name/ios/Hello/AppDelegate.h');
+      expect(project.infoPlist.path, 'app_name/ios/Hello/Info.plist');
+      expect(project.pluginRegistrantHeader.path, 'app_name/ios/Hello/GeneratedPluginRegistrant.h');
+      expect(
+        project.pluginRegistrantImplementation.path,
+        'app_name/ios/Hello/GeneratedPluginRegistrant.m',
+      );
+    });
+
+    test('host app files are in Runner when only the Xcode project is renamed', () {
+      final fs = MemoryFileSystem.test();
+      final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
+      project.hostAppRoot.childDirectory('Hello.xcodeproj').createSync(recursive: true);
+      project.hostAppRoot.childDirectory('Runner').createSync();
+
+      expect(project.defaultHostInfoPlist.path, 'app_name/ios/Runner/Info.plist');
+      expect(project.appDelegateSwift.path, 'app_name/ios/Runner/AppDelegate.swift');
+      expect(project.appDelegateObjcImplementation.path, 'app_name/ios/Runner/AppDelegate.m');
+      expect(project.appDelegateObjcHeader.path, 'app_name/ios/Runner/AppDelegate.h');
+      expect(project.infoPlist.path, 'app_name/ios/Runner/Info.plist');
+      expect(
+        project.pluginRegistrantHeader.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.h',
+      );
+      expect(
+        project.pluginRegistrantImplementation.path,
+        'app_name/ios/Runner/GeneratedPluginRegistrant.m',
+      );
+    });
+
     test('managedDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = IosProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
@@ -544,6 +586,29 @@ void main() {
   });
 
   group('MacOSProject', () {
+    // Regression test for https://github.com/flutter/flutter/issues/192715.
+    test('host app files are in the renamed source directory', () {
+      final fs = MemoryFileSystem.test();
+      final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
+      project.hostAppRoot.childDirectory('Hello.xcodeproj').createSync(recursive: true);
+      project.hostAppRoot.childDirectory('Hello').createSync();
+      // Earlier versions of the tool may have generated this directory.
+      project.hostAppRoot.childDirectory('Runner').createSync();
+
+      expect(project.defaultHostInfoPlist.path, 'app_name/macos/Hello/Info.plist');
+      expect(project.appDelegateSwift.path, 'app_name/macos/Hello/AppDelegate.swift');
+    });
+
+    test('host app files are in Runner when only the Xcode project is renamed', () {
+      final fs = MemoryFileSystem.test();
+      final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
+      project.hostAppRoot.childDirectory('Hello.xcodeproj').createSync(recursive: true);
+      project.hostAppRoot.childDirectory('Runner').createSync();
+
+      expect(project.defaultHostInfoPlist.path, 'app_name/macos/Runner/Info.plist');
+      expect(project.appDelegateSwift.path, 'app_name/macos/Runner/AppDelegate.swift');
+    });
+
     test('managedDirectory', () {
       final fs = MemoryFileSystem.test();
       final project = MacOSProject.fromFlutter(FakeFlutterProject(fileSystem: fs));
