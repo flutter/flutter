@@ -99,6 +99,59 @@ void main() {
     );
   });
 
+  test('TextSpan semanticsLabel on a span without text stands for its children', () {
+    const span = TextSpan(
+      children: <InlineSpan>[
+        TextSpan(text: 'Costs '),
+        TextSpan(
+          semanticsLabel: 'five dollars',
+          children: <InlineSpan>[
+            TextSpan(text: r'$'),
+            TextSpan(
+              text: '5',
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
+          ],
+        ),
+        TextSpan(text: ' today'),
+      ],
+    );
+    expect(span.toPlainText(includeSemanticsLabels: false), r'Costs $5 today');
+    expect(span.toPlainText(), 'Costs five dollars today');
+    final List<InlineSpanSemanticsInformation> infos = span.getSemanticsInformation();
+    expect(infos, const <InlineSpanSemanticsInformation>[
+      InlineSpanSemanticsInformation('Costs '),
+      InlineSpanSemanticsInformation(r'$5', semanticsLabel: 'five dollars'),
+      InlineSpanSemanticsInformation(' today'),
+    ]);
+    // The same as one span with the text and the label.
+    const single = TextSpan(
+      children: <InlineSpan>[
+        TextSpan(text: 'Costs '),
+        TextSpan(text: r'$5', semanticsLabel: 'five dollars'),
+        TextSpan(text: ' today'),
+      ],
+    );
+    expect(
+      combineSemanticsInfo(span.getSemanticsInformation()),
+      combineSemanticsInfo(single.getSemanticsInformation()),
+    );
+  });
+
+  test('TextSpan semanticsIdentifier on a span without text is for its children', () {
+    const span = TextSpan(
+      semanticsIdentifier: 'price',
+      children: <InlineSpan>[
+        TextSpan(text: r'$'),
+        TextSpan(text: '5'),
+      ],
+    );
+    final List<InlineSpanSemanticsInformation> infos = span.getSemanticsInformation();
+    expect(infos, const <InlineSpanSemanticsInformation>[
+      InlineSpanSemanticsInformation(r'$5', semanticsIdentifier: 'price'),
+    ]);
+  });
+
   test('TextSpan toPlainText', () {
     const textSpan = TextSpan(
       text: 'a',

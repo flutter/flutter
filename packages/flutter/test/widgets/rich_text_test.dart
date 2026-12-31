@@ -8,6 +8,60 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('A semantics label on a span without text stands for its children', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    String describe() =>
+        tester.getSemantics(find.byType(RichText)).toStringDeep().replaceAll(RegExp(r'#\d+'), '');
+
+    // One span with the text and the label.
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: RichText(
+          text: const TextSpan(
+            children: <InlineSpan>[
+              TextSpan(text: 'Costs '),
+              TextSpan(text: r'$5', semanticsLabel: 'five dollars'),
+              TextSpan(text: ' today'),
+            ],
+          ),
+        ),
+      ),
+    );
+    final String single = describe();
+    expect(single, contains('Costs five dollars today'));
+
+    // The same text in two spans with different styles, under one span that
+    // has the label.
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: RichText(
+          text: const TextSpan(
+            children: <InlineSpan>[
+              TextSpan(text: 'Costs '),
+              TextSpan(
+                semanticsLabel: 'five dollars',
+                children: <InlineSpan>[
+                  TextSpan(text: r'$'),
+                  TextSpan(
+                    text: '5',
+                    style: TextStyle(color: Color(0xFFFF0000)),
+                  ),
+                ],
+              ),
+              TextSpan(text: ' today'),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(describe(), single);
+    handle.dispose();
+  });
+
   testWidgets('RichText with recognizers without handlers does not throw', (
     WidgetTester tester,
   ) async {
