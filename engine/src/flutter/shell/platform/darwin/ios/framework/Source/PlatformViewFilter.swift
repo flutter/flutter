@@ -154,10 +154,30 @@ final class ChildClippingView: UIView {
   /// in the same order.
   @objc private(set) var backdropFilterSubviews: [UIVisualEffectView] = []
 
-  // This view's frame is the bounding rect of the platform view. Only hit test and consume touches
-  // inside the embedded platform view, which may be smaller if it's rotated.
+  // This view's frame is the platform view's bounding box, which is larger than the visible area
+  // when the platform view is rotated or clipped. Only accept touches on the visible part.
+  // See https://github.com/flutter/flutter/issues/195738
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-    subviews.contains { $0.point(inside: convert(point, to: $0), with: event) }
+    guard maskContains(point) else {
+      return false
+    }
+    return subviews.contains { $0.point(inside: convert(point, to: $0), with: event) }
+  }
+
+  /// Whether `point` (in this view's coordinates) is inside the mask's clips. True if there's no
+  /// mask.
+  private func maskContains(_ point: CGPoint) -> Bool {
+    guard let mask else {
+      return true
+    }
+    guard let clippingMaskView = mask as? ClippingMaskView else {
+      assertionFailure("Expected a ClippingMaskView as the mask of a ChildClippingView.")
+      return true
+    }
+    // Convert `point` into the mask's coordinates, which the clip paths use.
+    let pointInMask = CGPoint(
+      x: point.x - mask.frame.origin.x, y: point.y - mask.frame.origin.y)
+    return clippingMaskView.contains(pointInMask)
   }
 
   // This view only positions and clips the platform view, so it never takes a touch itself.

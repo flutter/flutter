@@ -41,6 +41,12 @@ struct ClippingMask {
     return .software(paths)
   }
 
+  /// Whether `point` is inside every clip.
+  func contains(_ point: CGPoint) -> Bool {
+    // Use the non-zero winding rule, like `ClippingMaskView` does when rendering.
+    paths.allSatisfy { $0.contains(point, using: .winding) }
+  }
+
   /// Adds a clip to `rect`, transformed by `transform`.
   mutating func addRect(_ rect: CGRect, transform: CGAffineTransform) {
     paths.append(Self.path(CGPath(rect: rect, transform: nil), transformedBy: transform))
@@ -124,6 +130,11 @@ final class ClippingMaskView: UIView {
   // See https://github.com/flutter/flutter/issues/66044
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
     false
+  }
+
+  /// Whether `point` (in this view's coordinates) is inside every clip added since `reset()`.
+  func contains(_ point: CGPoint) -> Bool {
+    clips.contains(point)
   }
 
   override func draw(_ rect: CGRect) {
