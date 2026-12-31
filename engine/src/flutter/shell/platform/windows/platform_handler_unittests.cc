@@ -545,5 +545,30 @@ TEST_F(PlatformHandlerTest, SystemExitApplicationCancelableExit) {
   EXPECT_EQ(exit_code, 2);
 }
 
+TEST_F(PlatformHandlerTest, DismissContextMenu) {
+  UseHeadlessEngine();
+
+  int send_count = 0;
+  std::string sent_channel;
+  std::string sent_message;
+  TestBinaryMessenger messenger([&send_count, &sent_channel, &sent_message](
+                                    const std::string& channel,
+                                    const uint8_t* message, size_t size,
+                                    BinaryReply reply) {
+    send_count++;
+    sent_channel = channel;
+    sent_message.assign(reinterpret_cast<const char*>(message), size);
+    EXPECT_FALSE(reply);
+  });
+  PlatformHandler platform_handler(&messenger, engine());
+
+  platform_handler.DismissContextMenu();
+
+  EXPECT_EQ(send_count, 1);
+  EXPECT_EQ(sent_channel, kChannelName);
+  EXPECT_EQ(sent_message,
+            "{\"method\":\"ContextMenu.onDismissContextMenu\",\"args\":null}");
+}
+
 }  // namespace testing
 }  // namespace flutter
