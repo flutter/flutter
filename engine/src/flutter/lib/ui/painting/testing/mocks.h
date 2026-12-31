@@ -110,6 +110,10 @@ class MockDlImage : public impeller::DlImageImpeller {
               GetImpellerTexture,
               (impeller::ContentContext&),
               (const, override));
+  MOCK_METHOD(std::shared_ptr<impeller::Texture>,
+              GetResolvedTexture,
+              (),
+              (const, override));
 };
 #endif
 

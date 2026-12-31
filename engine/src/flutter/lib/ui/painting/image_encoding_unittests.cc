@@ -23,8 +23,13 @@
 #include "gtest/gtest.h"
 
 #if IMPELLER_SUPPORTS_RENDERING
+#include "flutter/display_list/dl_builder.h"
+#include "flutter/impeller/display_list/dl_image_impeller.h"
+#include "flutter/lib/ui/painting/display_list_deferred_image_gpu_impeller.h"
 #include "flutter/lib/ui/painting/image_encoding_impeller.h"
+#include "flutter/lib/ui/painting/pixel_deferred_image_gpu_impeller.h"
 #include "impeller/renderer/testing/mocks.h"
+#include "third_party/skia/include/core/SkSurface.h"
 #endif  // IMPELLER_SUPPORTS_RENDERING
 
 // CREATE_NATIVE_ENTRY is leaky by design
@@ -200,7 +205,7 @@ using ::testing::InvokeArgument;
 using ::testing::Return;
 
 namespace {
-std::shared_ptr<impeller::Context> MakeConvertDlImageToSkImageContext(
+std::shared_ptr<MockImpellerContext> MakeConvertDlImageToSkImageContext(
     std::vector<uint8_t>& buffer) {
   auto context = std::make_shared<MockImpellerContext>();
   auto command_buffer = std::make_shared<MockCommandBuffer>(context);
@@ -489,6 +494,108 @@ TEST_F(ShellTest, EncodeImageFailsWithoutGPUImpeller) {
   DestroyShell(std::move(shell), task_runners);
 }
 
+namespace {
+
+std::shared_ptr<MockTexture> MakeReadbackTexture() {
+  impeller::TextureDescriptor desc;
+  desc.size = {2, 3};
+  desc.format = impeller::PixelFormat::kR8G8B8A8UNormInt;
+  auto texture = std::make_shared<MockTexture>(desc);
+  EXPECT_CALL(*texture, GetSize).WillRepeatedly(Return(desc.size));
+  return texture;
+}
+
+void ExpectReadbackWithoutAiksContext(
+    const sk_sp<DlImage>& image,
+    impeller::Context::BackendType backend,
+    const fml::TaskRunnerAffineWeakPtr<SnapshotDelegate>& delegate = {}) {
+  std::vector<uint8_t> pixels(2 * 3 * 4);
+  auto context = MakeConvertDlImageToSkImageContext(pixels);
+  ON_CALL(*context, GetBackendType).WillByDefault(Return(backend));
+  EXPECT_CALL(*context, IsValid).Times(0);
+  bool did_call = false;
+  ImageEncodingImpeller::ConvertDlImageToSkImage(
+      image,
+      [&did_call](const absl::StatusOr<sk_sp<SkImage>>& result) {
+        did_call = true;
+        ASSERT_TRUE(result.ok()) << result.status();
+        ASSERT_TRUE(result.value());
+        EXPECT_EQ(result.value()->dimensions(), SkISize::Make(2, 3));
+      },
+      delegate, context);
+  EXPECT_TRUE(did_call);
+}
+
+}  // namespace
+
+TEST(ImageEncodingImpellerTest, ReadsResolvedTextureWithoutAiksContext) {
+  constexpr auto backend = impeller::Context::BackendType::kVulkan;
+  auto texture = MakeReadbackTexture();
+  ExpectReadbackWithoutAiksContext(impeller::DlImageImpeller::Make(texture),
+                                   backend);
+
+  fml::Thread raster_thread("raster");
+  auto raster_runner = raster_thread.GetTaskRunner();
+  PostTaskSync(raster_runner, [&] {
+    MockSnapshotDelegate delegate;
+    EXPECT_CALL(delegate, GetAiksContext).Times(0);
+    EXPECT_CALL(delegate, MakeRenderContextCurrent)
+        .WillRepeatedly(Return(true));
+    EXPECT_CALL(delegate, MakeImpellerSnapshotSync(_, _, _))
+        .WillOnce(Return(texture));
+    EXPECT_CALL(delegate, MakeImpellerTextureImage(_, _))
+        .WillOnce(Return(texture));
+
+    DisplayListBuilder builder;
+    auto display_list_image = DlDeferredImageGPUImpeller::Make(
+        builder.Build(), DlISize(2, 3), SnapshotPixelFormat::kDontCare,
+        delegate.GetWeakPtr(), raster_runner);
+    ExpectReadbackWithoutAiksContext(display_list_image, backend,
+                                     delegate.GetWeakPtr());
+
+    auto surface = SkSurfaces::Raster(SkImageInfo::MakeN32Premul(2, 3));
+    ASSERT_TRUE(surface);
+    auto pixel_image = PixelDeferredImageGPUImpeller::Make(
+        surface->makeImageSnapshot(), delegate.GetWeakPtr(), raster_runner);
+    ExpectReadbackWithoutAiksContext(pixel_image, backend,
+                                     delegate.GetWeakPtr());
+  });
+}
+
+TEST(ImageEncodingImpellerTest,
+     ReturnsErrorWhenResolvedTextureIsNullWithoutAiksContext) {
+  auto context = std::make_shared<MockImpellerContext>();
+  ON_CALL(*context, GetBackendType)
+      .WillByDefault(Return(impeller::Context::BackendType::kVulkan));
+  EXPECT_CALL(*context, IsValid).Times(0);
+
+  sk_sp<MockDlImage> image(new MockDlImage());
+  EXPECT_CALL(*image, GetResolvedTexture).WillOnce(Return(nullptr));
+  EXPECT_CALL(*image, GetImpellerTexture(_)).Times(0);
+
+  MockSnapshotDelegate delegate;
+  EXPECT_CALL(delegate, GetAiksContext).Times(0);
+
+  absl::Status status;
+  ImageEncodingImpeller::ConvertDlImageToSkImage(
+      image,
+      [&status](const absl::StatusOr<sk_sp<SkImage>>& result) {
+        status = result.status();
+      },
+      delegate.GetWeakPtr(), context);
+  EXPECT_EQ(status.code(), absl::StatusCode::kFailedPrecondition);
+}
+
+TEST(ImageEncodingImpellerTest,
+     OpenGLESUsesDelegateAiksContextForResolvedTexture) {
+  MockSnapshotDelegate delegate;
+  EXPECT_CALL(delegate, GetAiksContext).WillOnce(Return(nullptr));
+  EXPECT_CALL(delegate, MakeRenderContextCurrent).WillOnce(Return(true));
+  ExpectReadbackWithoutAiksContext(
+      impeller::DlImageImpeller::Make(MakeReadbackTexture()),
+      impeller::Context::BackendType::kOpenGLES, delegate.GetWeakPtr());
+}
+
 TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImage16Float) {
   sk_sp<MockDlImage> image(new MockDlImage());
   EXPECT_CALL(*image, GetSize)  //
@@ -499,8 +606,7 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImage16Float) {
   auto texture = std::make_shared<MockTexture>(desc);
   EXPECT_CALL(*texture, GetSize)
       .WillRepeatedly(Return(impeller::ISize(100, 100)));
-  EXPECT_CALL(*image, GetImpellerTexture(::testing::_))
-      .WillOnce(Return(texture));
+  EXPECT_CALL(*image, GetResolvedTexture()).WillOnce(Return(texture));
   std::vector<uint8_t> buffer;
   buffer.reserve(100 * 100 * 8);
   auto context = MakeConvertDlImageToSkImageContext(buffer);
@@ -533,8 +639,7 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImage10XR) {
   auto texture = std::make_shared<MockTexture>(desc);
   EXPECT_CALL(*texture, GetSize)
       .WillRepeatedly(Return(impeller::ISize(100, 100)));
-  EXPECT_CALL(*image, GetImpellerTexture(::testing::_))
-      .WillOnce(Return(texture));
+  EXPECT_CALL(*image, GetResolvedTexture()).WillOnce(Return(texture));
   std::vector<uint8_t> buffer;
   buffer.reserve(100 * 100 * 4);
   auto context = MakeConvertDlImageToSkImageContext(buffer);
@@ -569,8 +674,7 @@ TEST(ImageEncodingImpellerTest, ConvertDlImageToSkImageTextureSizeMismatch) {
   desc.size = impeller::ISize(50, 50);
   auto texture = std::make_shared<MockTexture>(desc);
   EXPECT_CALL(*texture, GetSize).WillRepeatedly(Return(desc.size));
-  EXPECT_CALL(*image, GetImpellerTexture(::testing::_))
-      .WillOnce(Return(texture));
+  EXPECT_CALL(*image, GetResolvedTexture()).WillOnce(Return(texture));
   std::vector<uint8_t> buffer;
   buffer.reserve(desc.size.width * desc.size.height *
                  impeller::BytesPerPixelForPixelFormat(desc.format));
@@ -724,17 +828,16 @@ const fml::Thread* GetReadbackThreadForIOImage(
   sk_sp<MockDlImage> image(new MockDlImage());
   EXPECT_EQ(image->owning_context(), DlImage::OwningContext::kIO);
   const fml::Thread* readback_thread = nullptr;
-  EXPECT_CALL(*image, GetImpellerTexture(_))
-      .WillOnce(
-          [&](impeller::ContentContext&) -> std::shared_ptr<impeller::Texture> {
-            if (raster_task_runner->RunsTasksOnCurrentThread()) {
-              readback_thread = &raster_thread;
-            } else if (io_task_runner->RunsTasksOnCurrentThread()) {
-              readback_thread = &io_thread;
-            }
-            // Stop the conversion here. Only the thread matters to this test.
-            return nullptr;
-          });
+  EXPECT_CALL(*image, GetResolvedTexture())
+      .WillOnce([&]() -> std::shared_ptr<impeller::Texture> {
+        if (raster_task_runner->RunsTasksOnCurrentThread()) {
+          readback_thread = &raster_thread;
+        } else if (io_task_runner->RunsTasksOnCurrentThread()) {
+          readback_thread = &io_thread;
+        }
+        // Stop the conversion here. Only the thread matters to this test.
+        return nullptr;
+      });
 
   // Weak pointers check that they're used on the thread that created them, even
   // when empty. The raster thread uses `snapshot_delegate`, so create it there.
