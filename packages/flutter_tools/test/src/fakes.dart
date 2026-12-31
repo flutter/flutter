@@ -2121,6 +2121,9 @@ class FakeSignals implements Signals {
 
   @override
   Stream<Object> get errors => const Stream<Object>.empty();
+
+  @override
+  int get exitCode => 0;
 }
 
 class FakeAndroidContext extends Fake implements AndroidContext {
