@@ -4461,6 +4461,39 @@ abstract class ImageFilter {
   /// }
   ///
   /// ```
+  ///
+  /// When the filtered content is partially clipped, for example when it is
+  /// scrolled partially offscreen, the engine may only provide the visible
+  /// portion of the content as the filter input. In that case the size uniform
+  /// and `FlutterFragCoord()` describe the visible portion, not the whole
+  /// content. To position an effect relative to the whole content, use
+  /// `FlutterContentCoord()` and `FlutterContentSize()`, which describe the
+  /// full, unclipped content regardless of clipping. Continue to use
+  /// `FlutterFragCoord()` and the size uniform to sample the filter input.
+  ///
+  /// ```glsl
+  /// #include <flutter/runtime_effect.glsl>
+  ///
+  /// uniform vec2 u_size;
+  /// uniform sampler2D u_texture_input;
+  ///
+  /// out vec4 frag_color;
+  ///
+  /// void main() {
+  ///   vec4 color = texture(u_texture_input, FlutterFragCoord().xy / u_size);
+  ///   // Fade the content from top to bottom, even when it's clipped.
+  ///   vec2 content_uv = FlutterContentCoord() / FlutterContentSize();
+  ///   frag_color = color * (1.0 - content_uv.y);
+  /// }
+  /// ```
+  ///
+  /// The content of a backdrop filter is the whole backdrop, for example
+  /// everything on the screen so far. When the shader is composed with a filter
+  /// like [ImageFilter.blur], a shader that uses `FlutterContentCoord()` or
+  /// `FlutterContentSize()` only gets the part of it that is inside of the
+  /// clip. For other shaders, the engine has to add transparent pixels around
+  /// that part, so that `FlutterFragCoord()` is a position on the backdrop. This
+  /// takes more time and memory.
   factory ImageFilter.shader(
     FragmentShader shader, {
     FilterQuality filterQuality = FilterQuality.none,

@@ -43,6 +43,9 @@ class FilterContentsFilterInput final : public FilterInput {
   // |FilterInput|
   virtual void SetRenderingMode(Entity::RenderingMode rendering_mode) override;
 
+  // |FilterInput|
+  virtual void SetContentRect(const Rect& content_rect) override;
+
  private:
   explicit FilterContentsFilterInput(std::shared_ptr<FilterContents> filter);
 

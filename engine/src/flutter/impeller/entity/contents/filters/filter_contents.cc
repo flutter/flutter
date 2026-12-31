@@ -283,4 +283,10 @@ void FilterContents::SetRenderingMode(Entity::RenderingMode rendering_mode) {
   }
 }
 
+void FilterContents::SetContentRect(const Rect& content_rect) {
+  for (auto& input : inputs_) {
+    input->SetContentRect(content_rect);
+  }
+}
+
 }  // namespace impeller

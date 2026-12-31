@@ -21,6 +21,7 @@ namespace impeller {
 class RuntimeStage {
  public:
   static const char* kVulkanUBOName;
+  static const char* kContentRectInputName;
 
   using Map = std::map<RuntimeStageBackend, std::shared_ptr<RuntimeStage>>;
   static absl::StatusOr<Map> DecodeRuntimeStages(
@@ -45,6 +46,9 @@ class RuntimeStage {
   const RuntimeUniformDescription* GetUniform(const std::string& name) const;
 
   const std::shared_ptr<fml::Mapping>& GetCodeMapping() const;
+
+  /// Whether the shader uses `FlutterContentCoord()` or `FlutterContentSize()`.
+  bool UsesContentRect() const;
 
   bool IsDirty() const;
 
@@ -71,6 +75,7 @@ class RuntimeStage {
   std::vector<RuntimeUniformDescription> uniforms_;
   std::vector<DescriptorSetLayout> descriptor_set_layouts_;
   std::string library_id_;
+  bool uses_content_rect_ = false;
   bool is_dirty_ = true;
 
   RuntimeStage(const RuntimeStage&) = delete;

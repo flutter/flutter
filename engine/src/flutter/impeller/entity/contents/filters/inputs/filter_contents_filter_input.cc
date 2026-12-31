@@ -67,4 +67,8 @@ void FilterContentsFilterInput::SetRenderingMode(
   filter_->SetRenderingMode(rendering_mode);
 }
 
+void FilterContentsFilterInput::SetContentRect(const Rect& content_rect) {
+  filter_->SetContentRect(content_rect);
+}
+
 }  // namespace impeller
