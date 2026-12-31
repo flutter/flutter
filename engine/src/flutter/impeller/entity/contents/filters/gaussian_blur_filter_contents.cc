@@ -367,16 +367,18 @@ DownsamplePassArgs CalculateDownsamplePassArgs(
                                            1.0 / downsample_scalar.y));
     // Only make the padding divisible if we already have padding.  If we don't
     // have padding adding more can add artifacts to hard blur edges.
-    Vector2 divisible_padding(
-        padding.x > 0
-            ? padding.x +
-                  (divisible_size.x - source_rect_padded.GetSize().width) / 2.0
-            : 0.f,
-        padding.y > 0
-            ? padding.y +
-                  (divisible_size.y - source_rect_padded.GetSize().height) / 2.0
-            : 0.f);
-    source_rect_padded = source_rect.Expand(divisible_padding);
+    Vector2 added_padding(
+        padding.x > 0 ? divisible_size.x - source_rect_padded.GetWidth() : 0.f,
+        padding.y > 0 ? divisible_size.y - source_rect_padded.GetHeight()
+                      : 0.f);
+    // Both sides get whole pixels. The down-sampling reads in between two
+    // pixels to get the average of both. With half a pixel more on each side,
+    // it would read only every second pixel and skip the others.
+    source_rect_padded = Rect::MakeLTRB(
+        source_rect_padded.GetLeft() - floor(added_padding.x / 2),
+        source_rect_padded.GetTop() - floor(added_padding.y / 2),
+        source_rect_padded.GetRight() + ceil(added_padding.x / 2),
+        source_rect_padded.GetBottom() + ceil(added_padding.y / 2));
 
     Vector2 effective_scalar =
         Vector2(subpass_size) / source_rect_padded.GetSize();
@@ -395,7 +397,7 @@ DownsamplePassArgs CalculateDownsamplePassArgs(
         .uv_bounds = uv_bounds,
         .effective_scalar = effective_scalar,
         .transform = input_snapshot.transform *
-                     Matrix::MakeTranslation(-divisible_padding),
+                     Matrix::MakeTranslation(source_rect_padded.GetOrigin()),
     };
   }
 }

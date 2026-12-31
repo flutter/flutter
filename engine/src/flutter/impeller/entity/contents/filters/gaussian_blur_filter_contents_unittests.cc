@@ -361,6 +361,38 @@ TEST_P(GaussianBlurFilterContentsTest,
   }
 }
 
+// The down-sampling reads in between two pixels to get the average of both. If
+// the padding ended in the middle of a pixel, it would read only one of them.
+TEST_P(GaussianBlurFilterContentsTest, PadsByWholePixels) {
+  auto check = [](Scalar start, Scalar end, Scalar size) {
+    SCOPED_TRACE("size: " + std::to_string(size));
+    EXPECT_EQ(start, std::round(start));
+    // This blur averages blocks of 8x8 pixels.
+    EXPECT_EQ(std::fmod(end - start, 8.0f), 0.0f);
+    // It reads 46 pixels in every direction.
+    EXPECT_GE(-start, 46);
+    EXPECT_NEAR(-start, end - size, 1.0f);
+  };
+
+  for (int32_t i = 0; i < 8; i++) {
+    ISize size(100 + i, 200 - i);
+    GaussianBlurFilterContents contents(
+        /*sigma_x=*/30.0, /*sigma_y=*/30.0, Entity::TileMode::kDecal,
+        /*bounds=*/std::nullopt, FilterContents::BlurStyle::kNormal,
+        /*mask_geometry=*/nullptr);
+    contents.SetInputs({FilterInput::Make(MakeTexture(size))});
+
+    std::optional<Entity> result = contents.GetEntity(
+        GetContentContext(), Entity(), /*coverage_hint=*/std::nullopt);
+
+    ASSERT_TRUE(result.has_value());
+    std::optional<Rect> coverage = result->GetCoverage();
+    ASSERT_TRUE(coverage.has_value());
+    check(coverage->GetLeft(), coverage->GetRight(), size.width);
+    check(coverage->GetTop(), coverage->GetBottom(), size.height);
+  }
+}
+
 TEST_P(GaussianBlurFilterContentsTest, CalculateUVsSimple) {
   std::shared_ptr<Texture> texture = MakeTexture(ISize(100, 100));
   auto filter_input = FilterInput::Make(texture);
