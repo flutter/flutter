@@ -158,3 +158,52 @@ TEST(FlutterView, CursorUpdateDoesNotOverridePlatformView) {
   EXPECT_TRUE(CGPointEqualToPoint(hitTestCoordinate, CGPointMake(100, 100)));
   EXPECT_FALSE(cursor.setCalled);
 }
+
+@interface TestAccessibilityRoot : NSAccessibilityElement
+
+@property(readwrite, nonatomic) id focusedElement;
+
+@end
+
+@implementation TestAccessibilityRoot
+
+- (id)accessibilityFocusedUIElement {
+  return self.focusedElement;
+}
+
+@end
+
+TEST(FlutterView, AccessibilityFocusedUIElementReturnsFocusedSemanticsNode) {
+  id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+  id<MTLCommandQueue> queue = [device newCommandQueue];
+  TestFlutterViewDelegate* delegate = [[TestFlutterViewDelegate alloc] init];
+  FlutterView* view = [[FlutterView alloc] initWithMTLDevice:device
+                                                commandQueue:queue
+                                                    delegate:delegate
+                                              viewIdentifier:kImplicitViewId
+                                             enableWideGamut:NO];
+  TestAccessibilityRoot* root = [[TestAccessibilityRoot alloc] init];
+  NSAccessibilityElement* focusedNode = [[NSAccessibilityElement alloc] init];
+  root.focusedElement = focusedNode;
+  view.accessibilityChildren = @[ root ];
+
+  EXPECT_EQ([view accessibilityFocusedUIElement], focusedNode);
+}
+
+TEST(FlutterView, AccessibilityFocusedUIElementFallsBackWhenNoSemanticsNodeIsFocused) {
+  id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+  id<MTLCommandQueue> queue = [device newCommandQueue];
+  TestFlutterViewDelegate* delegate = [[TestFlutterViewDelegate alloc] init];
+  FlutterView* view = [[FlutterView alloc] initWithMTLDevice:device
+                                                commandQueue:queue
+                                                    delegate:delegate
+                                              viewIdentifier:kImplicitViewId
+                                             enableWideGamut:NO];
+  // No semantics tree, for example because accessibility is off.
+  id fallback = [view accessibilityFocusedUIElement];
+
+  // A semantics tree where no node has accessibility focus.
+  TestAccessibilityRoot* root = [[TestAccessibilityRoot alloc] init];
+  view.accessibilityChildren = @[ root ];
+  EXPECT_EQ([view accessibilityFocusedUIElement], fallback);
+}

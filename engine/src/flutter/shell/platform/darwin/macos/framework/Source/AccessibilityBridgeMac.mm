@@ -10,6 +10,7 @@
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterTextInputSemanticsObject.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterViewController_Internal.h"
 #include "flutter/shell/platform/embedder/embedder.h"
+#include "flutter/third_party/accessibility/ax/ax_action_data.h"
 
 FLUTTER_ASSERT_ARC
 
@@ -34,6 +35,13 @@ void AccessibilityBridgeMac::OnAccessibilityEvent(
     return;
   }
   ui::AXNode* ax_node = targeted_event.node;
+  if (targeted_event.event_params.event == ui::AXEventGenerator::Event::FOCUS_CHANGED &&
+      !MoveAccessibilityFocusToNode(*ax_node)) {
+    // The node already has accessibility focus, for example because VoiceOver
+    // moved there and the framework moved keyboard focus to match. Posting
+    // another focus notification would make VoiceOver announce it twice.
+    return;
+  }
   std::vector<AccessibilityBridgeMac::NSAccessibilityEvent> events =
       MacOSEventsFromAXEvent(targeted_event.event_params.event, *ax_node);
   for (const AccessibilityBridgeMac::NSAccessibilityEvent& event : events) {
@@ -263,6 +271,18 @@ AccessibilityBridgeMac::MacOSEventsFromAXEvent(ui::AXEventGenerator::Event event
           .user_info = nil,
       });
       break;
+    case ui::AXEventGenerator::Event::FOCUS_CHANGED:
+      // Keyboard focus moved to this node (for example with Tab, or when a
+      // dialog closes and focus returns to the button that opened it). The
+      // accessibility focus was already moved in |OnAccessibilityEvent|, so
+      // |accessibilityFocusedUIElement| reports this node. Tell VoiceOver to
+      // follow it.
+      events.push_back({
+          .name = NSAccessibilityFocusedUIElementChangedNotification,
+          .target = native_node,
+          .user_info = nil,
+      });
+      break;
     case ui::AXEventGenerator::Event::CHILDREN_CHANGED: {
       // NSAccessibilityCreatedNotification seems to be the only way to let
       // Voiceover pick up layout changes.
@@ -286,7 +306,6 @@ AccessibilityBridgeMac::MacOSEventsFromAXEvent(ui::AXEventGenerator::Event event
     case ui::AXEventGenerator::Event::DOCUMENT_TITLE_CHANGED:
     case ui::AXEventGenerator::Event::DROPEFFECT_CHANGED:
     case ui::AXEventGenerator::Event::ENABLED_CHANGED:
-    case ui::AXEventGenerator::Event::FOCUS_CHANGED:
     case ui::AXEventGenerator::Event::FLOW_FROM_CHANGED:
     case ui::AXEventGenerator::Event::FLOW_TO_CHANGED:
     case ui::AXEventGenerator::Event::GRABBED_CHANGED:
@@ -366,6 +385,29 @@ void AccessibilityBridgeMac::DispatchMacOSNotificationWithUserInfo(
   NSCAssert(native_node, @"The notification target must not be null.");
   NSCAssert(user_info, @"The notification data must not be null.");
   NSAccessibilityPostNotificationWithUserInfo(native_node, mac_notification, user_info);
+}
+
+bool AccessibilityBridgeMac::MoveAccessibilityFocusToNode(const ui::AXNode& ax_node) {
+  // |FOCUS_CHANGED| is only generated for a node that exists in the tree, and
+  // |CommitUpdates| drops events whose delegate is gone. Check anyway so a
+  // stale event can never post a notification for a missing node.
+  auto platform_node_delegate = GetFlutterPlatformNodeDelegateFromID(ax_node.id()).lock();
+  if (!platform_node_delegate) {
+    return false;
+  }
+  gfx::NativeViewAccessible native_node = platform_node_delegate->GetNativeViewAccessible();
+  if (!native_node || platform_node_delegate->GetFocus() == native_node) {
+    return false;
+  }
+  // Do what the Windows embedder does for the same event: perform the focus
+  // action on the node. This records it as the focused node, so that
+  // |GetFocus| and |accessibilityFocusedUIElement| return it, and sends
+  // didGainAccessibilityFocus (and didLoseAccessibilityFocus for the previous
+  // node) to the framework.
+  ui::AXActionData action_data;
+  action_data.action = ax::mojom::Action::kFocus;
+  platform_node_delegate->AccessibilityPerformAction(action_data);
+  return true;
 }
 
 bool AccessibilityBridgeMac::HasPendingEvent(ui::AXEventGenerator::Event event) const {

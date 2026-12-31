@@ -8,6 +8,7 @@
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterDartProject_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterEngine_Internal.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterViewController_Internal.h"
+#include "flutter/shell/platform/embedder/test_utils/proc_table_replacement.h"
 #include "flutter/testing/autoreleasepool_test.h"
 #include "flutter/testing/testing.h"
 
@@ -88,6 +89,61 @@ NSWindow* AccessibilityBridgeMacWindowTest::gWindow_ = nil;
 
 // Test-specific name for AutoreleasePoolTest fixture.
 using AccessibilityBridgeMacTest = AutoreleasePoolTest;
+
+// Returns a semantics node with empty strings and no children or actions.
+FlutterSemanticsNode2 CreateSemanticsNode(int32_t id,
+                                          const char* label,
+                                          FlutterSemanticsFlags* flags) {
+  FlutterSemanticsNode2 node = {};
+  node.id = id;
+  node.flags2 = flags;
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  node.actions = static_cast<FlutterSemanticsAction>(0);
+  node.text_selection_base = -1;
+  node.text_selection_extent = -1;
+  node.label = label;
+  node.hint = "";
+  node.value = "";
+  node.increased_value = "";
+  node.decreased_value = "";
+  node.tooltip = "";
+  node.child_count = 0;
+  node.custom_accessibility_actions_count = 0;
+  node.identifier = "";
+  return node;
+}
+
+// Sends a semantics update for this tree, where |focused_id| is the node that
+// has keyboard focus (or -1 for none):
+//
+//        root (0)
+//        /      \
+//   button (1)  button (2)
+void UpdateTreeWithKeyboardFocus(AccessibilityBridgeMac& bridge, int32_t focused_id) {
+  FlutterSemanticsFlags root_flags = FlutterSemanticsFlags{0};
+  FlutterSemanticsNode2 root = CreateSemanticsNode(0, "root", &root_flags);
+  std::vector<int32_t> children{1, 2};
+  root.child_count = children.size();
+  root.children_in_traversal_order = children.data();
+  root.children_in_hit_test_order = children.data();
+  bridge.AddFlutterSemanticsNodeUpdate(root);
+
+  FlutterSemanticsFlags button1_flags = FlutterSemanticsFlags{
+      .is_focused = focused_id == 1 ? FlutterTristate::kFlutterTristateTrue
+                                    : FlutterTristate::kFlutterTristateFalse,
+      .is_button = true,
+  };
+  bridge.AddFlutterSemanticsNodeUpdate(CreateSemanticsNode(1, "button 1", &button1_flags));
+
+  FlutterSemanticsFlags button2_flags = FlutterSemanticsFlags{
+      .is_focused = focused_id == 2 ? FlutterTristate::kFlutterTristateTrue
+                                    : FlutterTristate::kFlutterTristateFalse,
+      .is_button = true,
+  };
+  bridge.AddFlutterSemanticsNodeUpdate(CreateSemanticsNode(2, "button 2", &button2_flags));
+
+  bridge.CommitUpdates();
+}
 
 }  // namespace
 
@@ -317,6 +373,136 @@ TEST_F(AccessibilityBridgeMacTest, DoesNotSendAccessibilityCreateNotificationWhe
 
   // Does not send any notification if the flutter view is not attached to a NSWindow.
   EXPECT_EQ(bridge->actual_notifications.count, 0u);
+  [engine shutDownEngine];
+}
+
+// NOLINTBEGIN(clang-analyzer-core.StackAddressEscape)
+
+// Keyboard focus moves (for example with Tab) must move accessibility focus
+// too, so that VoiceOver follows it.
+// https://github.com/flutter/flutter/issues/191001
+TEST_F(AccessibilityBridgeMacWindowTest, KeyboardFocusChangeMovesAccessibilityFocus) {
+  FlutterViewController* viewController = CreateTestViewController();
+  FlutterEngine* engine = viewController.engine;
+  GetWindow().contentView = viewController.view;
+  engine.semanticsEnabled = YES;
+  auto bridge = std::static_pointer_cast<AccessibilityBridgeMacSpy>(
+      viewController.accessibilityBridge.lock());
+
+  std::vector<std::pair<uint64_t, FlutterSemanticsAction>> dispatched_actions;
+  engine.embedderAPI.DispatchSemanticsAction = MOCK_ENGINE_PROC(
+      DispatchSemanticsAction,
+      ([&dispatched_actions](auto engine, uint64_t id, FlutterSemanticsAction action,
+                             const uint8_t* data, size_t data_length) {
+        dispatched_actions.emplace_back(id, action);
+        return kSuccess;
+      }));
+
+  UpdateTreeWithKeyboardFocus(*bridge, /*focused_id=*/-1);
+  auto root = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  auto button1 = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
+  auto button2 = bridge->GetFlutterPlatformNodeDelegateFromID(2).lock();
+  ASSERT_TRUE(root && button1 && button2);
+  EXPECT_EQ(bridge->actual_notifications[NSAccessibilityFocusedUIElementChangedNotification], nil);
+  EXPECT_EQ(root->GetFocus(), nil);
+
+  // Keyboard focus moves to button 1.
+  [bridge->actual_notifications removeAllObjects];
+  UpdateTreeWithKeyboardFocus(*bridge, /*focused_id=*/1);
+
+  EXPECT_EQ(bridge->actual_notifications[NSAccessibilityFocusedUIElementChangedNotification],
+            button1->GetNativeViewAccessible());
+  EXPECT_EQ(root->GetFocus(), button1->GetNativeViewAccessible());
+  EXPECT_EQ([root->GetNativeViewAccessible() accessibilityFocusedUIElement],
+            button1->GetNativeViewAccessible());
+  EXPECT_TRUE([button1->GetNativeViewAccessible() isAccessibilityFocused]);
+  ASSERT_EQ(dispatched_actions.size(), 1u);
+  EXPECT_EQ(dispatched_actions[0].first, 1u);
+  EXPECT_EQ(dispatched_actions[0].second,
+            FlutterSemanticsAction::kFlutterSemanticsActionDidGainAccessibilityFocus);
+
+  // Keyboard focus moves on to button 2.
+  [bridge->actual_notifications removeAllObjects];
+  dispatched_actions.clear();
+  UpdateTreeWithKeyboardFocus(*bridge, /*focused_id=*/2);
+
+  EXPECT_EQ(bridge->actual_notifications[NSAccessibilityFocusedUIElementChangedNotification],
+            button2->GetNativeViewAccessible());
+  EXPECT_EQ(root->GetFocus(), button2->GetNativeViewAccessible());
+  EXPECT_FALSE([button1->GetNativeViewAccessible() isAccessibilityFocused]);
+  EXPECT_TRUE([button2->GetNativeViewAccessible() isAccessibilityFocused]);
+  ASSERT_EQ(dispatched_actions.size(), 2u);
+  EXPECT_EQ(dispatched_actions[0].first, 1u);
+  EXPECT_EQ(dispatched_actions[0].second,
+            FlutterSemanticsAction::kFlutterSemanticsActionDidLoseAccessibilityFocus);
+  EXPECT_EQ(dispatched_actions[1].first, 2u);
+  EXPECT_EQ(dispatched_actions[1].second,
+            FlutterSemanticsAction::kFlutterSemanticsActionDidGainAccessibilityFocus);
+
+  [engine shutDownEngine];
+}
+
+// NOLINTEND(clang-analyzer-core.StackAddressEscape)
+
+// When VoiceOver moves to a node and the framework then gives that node
+// keyboard focus, VoiceOver is already there. Another focus notification would
+// make it announce the node twice.
+TEST_F(AccessibilityBridgeMacWindowTest,
+       KeyboardFocusChangeToAccessibilityFocusedNodeDoesNotNotifyAgain) {
+  FlutterViewController* viewController = CreateTestViewController();
+  FlutterEngine* engine = viewController.engine;
+  GetWindow().contentView = viewController.view;
+  engine.semanticsEnabled = YES;
+  auto bridge = std::static_pointer_cast<AccessibilityBridgeMacSpy>(
+      viewController.accessibilityBridge.lock());
+  engine.embedderAPI.DispatchSemanticsAction = MOCK_ENGINE_PROC(
+      DispatchSemanticsAction, ([](auto engine, uint64_t id, FlutterSemanticsAction action,
+                                   const uint8_t* data, size_t data_length) { return kSuccess; }));
+
+  UpdateTreeWithKeyboardFocus(*bridge, /*focused_id=*/-1);
+  auto root = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  auto button1 = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
+  ASSERT_TRUE(root && button1);
+
+  // VoiceOver moves to button 1.
+  [button1->GetNativeViewAccessible() setAccessibilityFocused:YES];
+  ASSERT_EQ(root->GetFocus(), button1->GetNativeViewAccessible());
+
+  // The framework gives button 1 keyboard focus.
+  [bridge->actual_notifications removeAllObjects];
+  UpdateTreeWithKeyboardFocus(*bridge, /*focused_id=*/1);
+
+  EXPECT_EQ(bridge->actual_notifications[NSAccessibilityFocusedUIElementChangedNotification], nil);
+  EXPECT_EQ(root->GetFocus(), button1->GetNativeViewAccessible());
+
+  [engine shutDownEngine];
+}
+
+// Clearing keyboard focus leaves no node to move to. VoiceOver stays where it
+// is.
+TEST_F(AccessibilityBridgeMacWindowTest, ClearingKeyboardFocusDoesNotNotify) {
+  FlutterViewController* viewController = CreateTestViewController();
+  FlutterEngine* engine = viewController.engine;
+  GetWindow().contentView = viewController.view;
+  engine.semanticsEnabled = YES;
+  auto bridge = std::static_pointer_cast<AccessibilityBridgeMacSpy>(
+      viewController.accessibilityBridge.lock());
+  engine.embedderAPI.DispatchSemanticsAction = MOCK_ENGINE_PROC(
+      DispatchSemanticsAction, ([](auto engine, uint64_t id, FlutterSemanticsAction action,
+                                   const uint8_t* data, size_t data_length) { return kSuccess; }));
+
+  UpdateTreeWithKeyboardFocus(*bridge, /*focused_id=*/1);
+  auto root = bridge->GetFlutterPlatformNodeDelegateFromID(0).lock();
+  auto button1 = bridge->GetFlutterPlatformNodeDelegateFromID(1).lock();
+  ASSERT_TRUE(root && button1);
+  ASSERT_EQ(root->GetFocus(), button1->GetNativeViewAccessible());
+
+  [bridge->actual_notifications removeAllObjects];
+  UpdateTreeWithKeyboardFocus(*bridge, /*focused_id=*/-1);
+
+  EXPECT_EQ(bridge->actual_notifications[NSAccessibilityFocusedUIElementChangedNotification], nil);
+  EXPECT_EQ(root->GetFocus(), button1->GetNativeViewAccessible());
+
   [engine shutDownEngine];
 }
 

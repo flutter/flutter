@@ -164,6 +164,20 @@ FLUTTER_ASSERT_ARC
   return NSAccessibilityGroupRole;
 }
 
+- (id)accessibilityFocusedUIElement {
+  // This view is the first responder while a non-text Flutter widget has
+  // keyboard focus, so AppKit asks it for the focused element. Report the
+  // semantics node that has accessibility focus, if any. Otherwise VoiceOver
+  // finds this view instead of the node after a focus change notification.
+  for (id child in self.accessibilityChildren) {
+    id focused = [child accessibilityFocusedUIElement];
+    if (focused) {
+      return focused;
+    }
+  }
+  return [super accessibilityFocusedUIElement];
+}
+
 - (NSString*)accessibilityLabel {
   // TODO(chunhtai): Provides a way to let developer customize the accessibility
   // label.
