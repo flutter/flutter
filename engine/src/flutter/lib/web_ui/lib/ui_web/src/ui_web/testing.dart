@@ -19,6 +19,19 @@ void debugOverrideDevicePixelRatio(double? value) {
   EngineFlutterDisplay.instance.debugOverrideDevicePixelRatio(value);
 }
 
+/// Completes once the scenes that are waiting to be rendered or are being
+/// rendered when this is called are committed to the DOM.
+///
+/// For each view, this waits for the scene being rendered and at most one
+/// scene after it: the one that is queued when this is called, or a newer
+/// scene that replaces it. Other scenes are not waited for, so this completes
+/// even if new scenes keep being requested.
+///
+/// Completes normally even if rendering a scene fails.
+Future<void> debugWaitForPendingRenders() {
+  return renderer.waitForPendingRenders();
+}
+
 final class TestEnvironment {
   const TestEnvironment({
     this.ignorePlatformMessages = false,
