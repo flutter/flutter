@@ -9,6 +9,8 @@ import static io.flutter.Build.API_LEVELS;
 import android.content.Context;
 import android.graphics.Matrix;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.TypedValue;
 import android.view.InputDevice;
 import android.view.MotionEvent;
@@ -20,8 +22,11 @@ import androidx.annotation.VisibleForTesting;
 import io.flutter.embedding.engine.renderer.FlutterRenderer;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /** Sends touch information from Android to Flutter in a format that Flutter understands. */
 public class AndroidTouchProcessor {
@@ -116,6 +121,13 @@ public class AndroidTouchProcessor {
   // Bit shift for encoding the pointer count when using POINTER_DATA_FLAG_MULTIPLE
   private static final int POINTER_DATA_MULTIPLE_POINTER_COUNT_SHIFT = 8;
 
+  // How long to wait for an ACTION_DOWN after an ACTION_HOVER_EXIT before the pointer is removed.
+  // When a stylus touches the screen, a mouse button is pressed, or a trackpad gesture starts,
+  // Android sends both events right after each other. The pointer is still over the view then, so
+  // the framework must not end the hover. The delay only has to cover the time until the second
+  // event is delivered.
+  @VisibleForTesting static final int HOVER_EXIT_DELAY_MILLIS = 50;
+
   // The view ID for the only view in a single-view Flutter app.
   private static final int IMPLICIT_VIEW_ID = 0;
 
@@ -127,6 +139,16 @@ public class AndroidTouchProcessor {
   private final boolean trackMotionEvents;
 
   private final Map<Integer, float[]> ongoingPans = new HashMap<>();
+
+  private final Handler handler = new Handler(Looper.getMainLooper());
+
+  // The callbacks that remove the pointers that stopped hovering, by unique pointer ID.
+  private final Map<Integer, Runnable> pendingHoverExits = new HashMap<>();
+
+  // The unique IDs of the pointers that are down on the view or one of its platform views.
+  private final Set<Integer> downPointers = new HashSet<>();
+
+  private boolean isEngineDestroyed = false;
 
   // Only used on api 25 and below to avoid requerying display metrics.
   private int cachedVerticalScrollFactor;
@@ -159,6 +181,10 @@ public class AndroidTouchProcessor {
    * @return True if the event was handled.
    */
   public boolean onTouchEvent(@NonNull MotionEvent event, @NonNull Matrix transformMatrix) {
+    // FlutterView already did this, but other users of this class only call onTouchEvent. Doing it
+    // twice for the same event has no effect.
+    beforeDispatchTouchEvent(event);
+
     int maskedAction = event.getActionMasked();
     int pointerChange = getPointerChangeForAction(event.getActionMasked());
     boolean updateForSinglePointer =
@@ -252,11 +278,27 @@ public class AndroidTouchProcessor {
     // Mouse hover support is not implemented for API < 18.
     boolean isPointerEvent = event.isFromSource(InputDevice.SOURCE_CLASS_POINTER);
     boolean isMovementEvent =
-        (event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE
+        (event.getActionMasked() == MotionEvent.ACTION_HOVER_ENTER
+            || event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE
             || event.getActionMasked() == MotionEvent.ACTION_SCROLL);
-    if (!isPointerEvent || !isMovementEvent) {
+    boolean isHoverExitEvent = event.getActionMasked() == MotionEvent.ACTION_HOVER_EXIT;
+    if (isEngineDestroyed || !isPointerEvent || !(isMovementEvent || isHoverExitEvent)) {
       return false;
     }
+
+    final int pointerId = uniquePointerIdByType(event, event.getActionIndex());
+    if (event.getActionMasked() == MotionEvent.ACTION_HOVER_ENTER
+        || event.getActionMasked() == MotionEvent.ACTION_HOVER_MOVE) {
+      // A hovering pointer is not down, even if the event that ended its gesture was missed.
+      downPointers.remove(pointerId);
+    }
+    if (isHoverExitEvent && downPointers.contains(pointerId)) {
+      // Removing the pointer would cancel its gesture.
+      return false;
+    }
+    // If a hover exit is pending, the pointer did leave and is back already. End the previous hover
+    // before the new one.
+    flushPendingHoverExit(pointerId);
 
     int pointerChange = getPointerChangeForAction(event.getActionMasked());
     ByteBuffer packet =
@@ -264,14 +306,79 @@ public class AndroidTouchProcessor {
             event.getPointerCount() * POINTER_DATA_FIELD_COUNT * BYTES_PER_FIELD);
     packet.order(ByteOrder.LITTLE_ENDIAN);
 
-    // ACTION_HOVER_MOVE always applies to a single pointer only.
+    // Hover actions always apply to a single pointer only.
     addPointerForIndex(
         event, event.getActionIndex(), pointerChange, 0, IDENTITY_TRANSFORM, packet, context);
     if (packet.position() % (POINTER_DATA_FIELD_COUNT * BYTES_PER_FIELD) != 0) {
       throw new AssertionError("Packet position is not on field boundary.");
     }
+    if (isHoverExitEvent) {
+      final Runnable hoverExit =
+          () -> {
+            pendingHoverExits.remove(pointerId);
+            renderer.dispatchPointerDataPacket(packet, packet.position());
+          };
+      pendingHoverExits.put(pointerId, hoverExit);
+      handler.postDelayed(hoverExit, HOVER_EXIT_DELAY_MILLIS);
+      return true;
+    }
     renderer.dispatchPointerDataPacket(packet, packet.position());
     return true;
+  }
+
+  /**
+   * Tracks which pointers are down, and keeps a pointer that stopped hovering because it is down.
+   *
+   * <p>A view with platform views must call this for every touch event before it is dispatched to
+   * child views, because platform views send their touch events with another {@code
+   * AndroidTouchProcessor}. For all other events, {@link #onTouchEvent} is sufficient.
+   */
+  void beforeDispatchTouchEvent(@NonNull MotionEvent event) {
+    final int pointerId = uniquePointerIdByType(event, event.getActionIndex());
+    switch (event.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+      case MotionEvent.ACTION_POINTER_DOWN:
+        downPointers.add(pointerId);
+        final Runnable hoverExit = pendingHoverExits.remove(pointerId);
+        if (hoverExit != null) {
+          handler.removeCallbacks(hoverExit);
+        }
+        break;
+      case MotionEvent.ACTION_UP:
+      case MotionEvent.ACTION_POINTER_UP:
+        downPointers.remove(pointerId);
+        break;
+      case MotionEvent.ACTION_CANCEL:
+        downPointers.clear();
+        break;
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Removes the pointers that stopped hovering now instead of after the delay.
+   *
+   * <p>Must be called before the view is detached from the engine.
+   */
+  void flushPendingHoverExits() {
+    for (int pointerId : new ArrayList<>(pendingHoverExits.keySet())) {
+      flushPendingHoverExit(pointerId);
+    }
+  }
+
+  private void flushPendingHoverExit(int pointerId) {
+    final Runnable hoverExit = pendingHoverExits.get(pointerId);
+    if (hoverExit != null) {
+      handler.removeCallbacks(hoverExit);
+      hoverExit.run();
+    }
+  }
+
+  /** Stops sending hover events, because the engine does not accept them after it is destroyed. */
+  void onEngineWillDestroy() {
+    flushPendingHoverExits();
+    isEngineDestroyed = true;
   }
 
   /// Calls addPointerForIndex with null for context.
@@ -541,8 +648,17 @@ public class AndroidTouchProcessor {
     if (maskedAction == MotionEvent.ACTION_MOVE) {
       return PointerChange.MOVE;
     }
+    if (maskedAction == MotionEvent.ACTION_HOVER_ENTER) {
+      // An ACTION_HOVER_MOVE only follows if the pointer moves. PointerDataPacketConverter drops
+      // this event if it already knows the pointer at the same position.
+      return PointerChange.HOVER;
+    }
     if (maskedAction == MotionEvent.ACTION_HOVER_MOVE) {
       return PointerChange.HOVER;
+    }
+    if (maskedAction == MotionEvent.ACTION_HOVER_EXIT) {
+      // PointerDataPacketConverter drops this event if it doesn't know the pointer.
+      return PointerChange.REMOVE;
     }
     if (maskedAction == MotionEvent.ACTION_CANCEL) {
       return PointerChange.CANCEL;

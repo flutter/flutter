@@ -6,16 +6,20 @@ package io.flutter.embedding.android;
 
 import static io.flutter.Build.API_LEVELS;
 import static junit.framework.TestCase.assertEquals;
+import static junit.framework.TestCase.assertFalse;
 import static junit.framework.TestCase.assertTrue;
 import static org.junit.Assert.assertNotEquals;
+import static org.mockito.Mockito.calls;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.annotation.TargetApi;
 import android.content.Context;
+import android.os.Looper;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.ViewConfiguration;
@@ -317,18 +321,23 @@ public class AndroidTouchProcessorTest {
   public void trackpadGesture() {
     MotionEventMocker mocker =
         new MotionEventMocker(1, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE);
-    touchProcessor.onTouchEvent(mocker.mockEvent(MotionEvent.ACTION_DOWN, 0.0f, 0.0f, 0));
     InOrder inOrder = inOrder(mockRenderer);
-    inOrder
-        .verify(mockRenderer)
-        .dispatchPointerDataPacket(packetCaptor.capture(), packetSizeCaptor.capture());
-    ByteBuffer packet = packetCaptor.getValue();
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 0.0f, 0.0f, 0));
+    ByteBuffer packet = verifyNextPacket(inOrder);
+    assertEquals(AndroidTouchProcessor.PointerChange.HOVER, readPointerChange(packet));
+    // Android ends the hover right before the gesture. The pointer must not be removed, because it
+    // is still over the view.
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 0.0f, 0.0f, 0));
+    dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_DOWN, 0.0f, 0.0f, 0));
+    packet = verifyNextPacket(inOrder);
     assertEquals(AndroidTouchProcessor.PointerChange.PAN_ZOOM_START, readPointerChange(packet));
     assertEquals(AndroidTouchProcessor.PointerDeviceKind.TRACKPAD, readPointerDeviceKind(packet));
     assertEquals(AndroidTouchProcessor.PointerSignalKind.NONE, readPointerSignalKind(packet));
     assertEquals(0.0, readPointerPhysicalX(packet));
     assertEquals(0.0, readPointerPhysicalY(packet));
-    touchProcessor.onTouchEvent(mocker.mockEvent(MotionEvent.ACTION_MOVE, 10.0f, 5.0f, 0));
+    waitForHoverExitDelay();
+    inOrder.verifyNoMoreInteractions();
+    dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_MOVE, 10.0f, 5.0f, 0));
     inOrder
         .verify(mockRenderer)
         .dispatchPointerDataPacket(packetCaptor.capture(), packetSizeCaptor.capture());
@@ -346,7 +355,7 @@ public class AndroidTouchProcessorTest {
     assertEquals(0.0, readRotation(packet));
     // Always 1.
     assertEquals(1.0, readScale(packet));
-    touchProcessor.onTouchEvent(mocker.mockEvent(MotionEvent.ACTION_UP, 10.0f, 5.0f, 0));
+    dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_UP, 10.0f, 5.0f, 0));
     inOrder
         .verify(mockRenderer)
         .dispatchPointerDataPacket(packetCaptor.capture(), packetSizeCaptor.capture());
@@ -783,6 +792,394 @@ public class AndroidTouchProcessorTest {
     assertEquals(AndroidTouchProcessor.PointerSignalKind.NONE, readPointerSignalKind(packet));
     assertEquals(0.0, readPointerPhysicalX(packet));
     assertEquals(0.0, readPointerPhysicalY(packet));
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  private boolean sendGenericMotionEvent(MotionEvent event) {
+    return touchProcessor.onGenericMotionEvent(event, ApplicationProvider.getApplicationContext());
+  }
+
+  /** Sends a touch event like a view does that handles it itself. */
+  private void dispatchTouchEvent(MotionEvent event) {
+    dispatchTouchEvent(event, touchProcessor);
+  }
+
+  /** Sends a touch event like a view does whose platform view handles it. */
+  private void dispatchTouchEvent(MotionEvent event, AndroidTouchProcessor childTouchProcessor) {
+    touchProcessor.beforeDispatchTouchEvent(event);
+    childTouchProcessor.onTouchEvent(event);
+  }
+
+  private void waitForHoverExitDelay() {
+    shadowOf(Looper.getMainLooper())
+        .idleFor(AndroidTouchProcessor.HOVER_EXIT_DELAY_MILLIS, TimeUnit.MILLISECONDS);
+  }
+
+  private ByteBuffer verifyNextPacket(InOrder inOrder) {
+    inOrder
+        .verify(mockRenderer, calls(1))
+        .dispatchPointerDataPacket(packetCaptor.capture(), packetSizeCaptor.capture());
+    return packetCaptor.getValue();
+  }
+
+  @Test
+  public void hoverExit_removesHoveringPointer() {
+    // Regression test for https://github.com/flutter/flutter/issues/111834
+    MotionEventMocker stylus =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    MotionEventMocker mouse =
+        new MotionEventMocker(0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    for (MotionEventMocker mocker : new MotionEventMocker[] {stylus, mouse}) {
+      assertTrue(
+          sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0)));
+      ByteBuffer packet = verifyNextPacket(inOrder);
+      assertEquals(AndroidTouchProcessor.PointerChange.HOVER, readPointerChange(packet));
+      final long device = readDevice(packet);
+      final long deviceKind = readPointerDeviceKind(packet);
+
+      assertTrue(
+          sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0)));
+      inOrder.verifyNoMoreInteractions();
+      waitForHoverExitDelay();
+      packet = verifyNextPacket(inOrder);
+      assertEquals(AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(packet));
+      assertEquals(AndroidTouchProcessor.PointerSignalKind.NONE, readPointerSignalKind(packet));
+      assertEquals(device, readDevice(packet));
+      assertEquals(deviceKind, readPointerDeviceKind(packet));
+      assertEquals(10.0, readPointerPhysicalX(packet));
+      assertEquals(5.0, readPointerPhysicalY(packet));
+    }
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_afterCancel_removesPointer() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_CANCEL, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    waitForHoverExitDelay();
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_beforeStylusDown_keepsPointer() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.HOVER, readPointerChange(verifyNextPacket(inOrder)));
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, 0));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.DOWN, readPointerChange(verifyNextPacket(inOrder)));
+    waitForHoverExitDelay();
+    inOrder.verifyNoMoreInteractions();
+    dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_UP, 10.0f, 5.0f, 0));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.UP, readPointerChange(verifyNextPacket(inOrder)));
+
+    // The stylus leaves without another ACTION_HOVER_MOVE. Flutter knows it since ACTION_DOWN.
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    waitForHoverExitDelay();
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_afterMissedUp_removesPointerThatHoveredAgain() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    for (int hoverAction :
+        new int[] {MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE}) {
+      dispatchTouchEvent(mocker.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, 0));
+      verifyNextPacket(inOrder);
+
+      // The pointer hovers although neither ACTION_UP nor ACTION_CANCEL was received.
+      sendGenericMotionEvent(mocker.mockEvent(hoverAction, 10.0f, 5.0f, 0));
+      assertEquals(
+          AndroidTouchProcessor.PointerChange.HOVER, readPointerChange(verifyNextPacket(inOrder)));
+      sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+      waitForHoverExitDelay();
+      assertEquals(
+          AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    }
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_withOnlyOnTouchEvent_keepsPointerThatIsDown() {
+    // Not every user of this class calls beforeDispatchTouchEvent, which is not public.
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    touchProcessor.onTouchEvent(mocker.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, 0));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.DOWN, readPointerChange(verifyNextPacket(inOrder)));
+    // Neither the pending hover exit nor a new one removes the pointer during the gesture.
+    waitForHoverExitDelay();
+    assertFalse(
+        sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0)));
+    waitForHoverExitDelay();
+    inOrder.verifyNoMoreInteractions();
+
+    touchProcessor.onTouchEvent(mocker.mockEvent(MotionEvent.ACTION_UP, 10.0f, 5.0f, 0));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.UP, readPointerChange(verifyNextPacket(inOrder)));
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    waitForHoverExitDelay();
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_beforeStylusDownOnPlatformView_keepsPointer() {
+    // A platform view sends its touch events with another processor for the same renderer.
+    AndroidTouchProcessor platformViewTouchProcessor =
+        new AndroidTouchProcessor(mockRenderer, false);
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    dispatchTouchEvent(
+        mocker.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, 0), platformViewTouchProcessor);
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.DOWN, readPointerChange(verifyNextPacket(inOrder)));
+    waitForHoverExitDelay();
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_ofTwoPointers_onlyKeepsPointerThatIsDown() {
+    MotionEventMocker mouse =
+        new MotionEventMocker(0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE);
+    MotionEventMocker stylus =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(mouse.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    sendGenericMotionEvent(stylus.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 20.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    sendGenericMotionEvent(mouse.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    sendGenericMotionEvent(stylus.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 20.0f, 5.0f, 0));
+
+    // The removal of the stylus must not have sent the one of the mouse.
+    dispatchTouchEvent(
+        mouse.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, MotionEvent.BUTTON_PRIMARY));
+    ByteBuffer packet = verifyNextPacket(inOrder);
+    assertEquals(AndroidTouchProcessor.PointerChange.DOWN, readPointerChange(packet));
+    assertEquals(AndroidTouchProcessor.PointerDeviceKind.MOUSE, readPointerDeviceKind(packet));
+
+    waitForHoverExitDelay();
+    packet = verifyNextPacket(inOrder);
+    assertEquals(AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(packet));
+    assertEquals(AndroidTouchProcessor.PointerDeviceKind.STYLUS, readPointerDeviceKind(packet));
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_duringTrackpadGestureOnPlatformView_keepsPointer() {
+    // A platform view sends its touch events with another processor for the same renderer.
+    AndroidTouchProcessor platformViewTouchProcessor =
+        new AndroidTouchProcessor(mockRenderer, false);
+    MotionEventMocker mocker =
+        new MotionEventMocker(1, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    dispatchTouchEvent(
+        mocker.mockEvent(MotionEvent.ACTION_DOWN, 0.0f, 0.0f, 0), platformViewTouchProcessor);
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.PAN_ZOOM_START,
+        readPointerChange(verifyNextPacket(inOrder)));
+
+    assertFalse(
+        sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 0.0f, 0.0f, 0)));
+    waitForHoverExitDelay();
+
+    dispatchTouchEvent(
+        mocker.mockEvent(MotionEvent.ACTION_MOVE, 10.0f, 5.0f, 0), platformViewTouchProcessor);
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.PAN_ZOOM_UPDATE,
+        readPointerChange(verifyNextPacket(inOrder)));
+    dispatchTouchEvent(
+        mocker.mockEvent(MotionEvent.ACTION_UP, 10.0f, 5.0f, 0), platformViewTouchProcessor);
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.PAN_ZOOM_END,
+        readPointerChange(verifyNextPacket(inOrder)));
+
+    // The pointer can be removed after the gesture.
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 0.0f, 0.0f, 0));
+    waitForHoverExitDelay();
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_beforeDownOfOtherPointer_removesPointer() {
+    MotionEventMocker stylus =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    MotionEventMocker finger =
+        new MotionEventMocker(0, InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.TOOL_TYPE_FINGER);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(stylus.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    sendGenericMotionEvent(stylus.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    dispatchTouchEvent(finger.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, 0));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.DOWN, readPointerChange(verifyNextPacket(inOrder)));
+    waitForHoverExitDelay();
+    ByteBuffer packet = verifyNextPacket(inOrder);
+    assertEquals(AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(packet));
+    assertEquals(AndroidTouchProcessor.PointerDeviceKind.STYLUS, readPointerDeviceKind(packet));
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_withMouseButtonThatDoesNotSendDown_removesPointer() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    for (int button : new int[] {MotionEvent.BUTTON_BACK, MotionEvent.BUTTON_FORWARD}) {
+      sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, button));
+      verifyNextPacket(inOrder);
+      sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, button));
+      waitForHoverExitDelay();
+      assertEquals(
+          AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    }
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverEnter_afterHoverExitWithoutMove_restoresHover() {
+    MotionEventMocker stylus =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    MotionEventMocker mouse =
+        new MotionEventMocker(0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    for (MotionEventMocker mocker : new MotionEventMocker[] {stylus, mouse}) {
+      sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+      verifyNextPacket(inOrder);
+      sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+      waitForHoverExitDelay();
+      ByteBuffer packet = verifyNextPacket(inOrder);
+      assertEquals(AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(packet));
+      final long device = readDevice(packet);
+
+      // For example, a window above the view is closed while the pointer does not move.
+      assertTrue(
+          sendGenericMotionEvent(
+              mocker.mockEvent(MotionEvent.ACTION_HOVER_ENTER, 10.0f, 5.0f, 0)));
+      packet = verifyNextPacket(inOrder);
+      assertEquals(AndroidTouchProcessor.PointerChange.HOVER, readPointerChange(packet));
+      assertEquals(device, readDevice(packet));
+      assertEquals(10.0, readPointerPhysicalX(packet));
+      assertEquals(5.0, readPointerPhysicalY(packet));
+    }
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_beforeHoverOfSameStylus_removesPointerFirst() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    // The stylus is back before the delay is over.
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.HOVER, readPointerChange(verifyNextPacket(inOrder)));
+    waitForHoverExitDelay();
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void onEngineWillDestroy_sendsPendingHoverExitAndStops() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    touchProcessor.onEngineWillDestroy();
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+
+    // The destroyed engine doesn't accept events anymore.
+    assertFalse(
+        sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_ENTER, 10.0f, 5.0f, 0)));
+    assertFalse(
+        sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0)));
+    waitForHoverExitDelay();
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void flushPendingHoverExits_removesPointerOnce() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_STYLUS, MotionEvent.TOOL_TYPE_STYLUS);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    verifyNextPacket(inOrder);
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, 0));
+    touchProcessor.flushPendingHoverExits();
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.REMOVE, readPointerChange(verifyNextPacket(inOrder)));
+    waitForHoverExitDelay();
+    inOrder.verifyNoMoreInteractions();
+  }
+
+  @Test
+  public void hoverExit_causedByMouseButton_keepsPointer() {
+    MotionEventMocker mocker =
+        new MotionEventMocker(0, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE);
+    InOrder inOrder = inOrder(mockRenderer);
+
+    sendGenericMotionEvent(mocker.mockEvent(MotionEvent.ACTION_HOVER_MOVE, 10.0f, 5.0f, 0));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.HOVER, readPointerChange(verifyNextPacket(inOrder)));
+    sendGenericMotionEvent(
+        mocker.mockEvent(MotionEvent.ACTION_HOVER_EXIT, 10.0f, 5.0f, MotionEvent.BUTTON_PRIMARY));
+    dispatchTouchEvent(
+        mocker.mockEvent(MotionEvent.ACTION_DOWN, 10.0f, 5.0f, MotionEvent.BUTTON_PRIMARY));
+    assertEquals(
+        AndroidTouchProcessor.PointerChange.DOWN, readPointerChange(verifyNextPacket(inOrder)));
+    waitForHoverExitDelay();
     inOrder.verifyNoMoreInteractions();
   }
 }
