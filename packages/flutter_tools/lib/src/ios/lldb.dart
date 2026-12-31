@@ -177,6 +177,7 @@ if not error.Success():
       }
       await _selectDevice(deviceId);
       await _addSymbolSearchPaths(deviceSupport);
+      await _createEmptyTarget();
 
       if (mode == BuildMode.debug) {
         await _setBreakpoint(manualContinue);
@@ -340,6 +341,16 @@ if not error.Success():
     await _lldbProcess?.stdinWriteln(
       'platform select remote-ios --sysroot "${symbolDirectory.path}"',
     );
+  }
+
+  /// Creates an empty target so that `device process attach` attaches to it.
+  ///
+  /// With Xcode 27.3 (lldb-2103.0.37.1), `device process attach` without an
+  /// existing target attaches to the process, but creates no target and prints
+  /// nothing, so the "Process N stopped" log is never received.
+  /// See https://github.com/flutter/flutter/issues/198588.
+  Future<void> _createEmptyTarget() async {
+    await _lldbProcess?.stdinWriteln('script lldb.debugger.CreateTarget("")');
   }
 
   /// Prints logs of available Device Support

@@ -144,6 +144,85 @@ void main() {
     expect(logger.errorText, isEmpty);
   });
 
+  test('attachAndStart creates an empty target before attaching', () async {
+    final breakPointCompleter = Completer<List<int>>();
+    final processAttachCompleter = Completer<List<int>>();
+    final setupStopHooksCompleter = Completer<List<int>>();
+    final platformStatusCompleter = Completer<List<int>>();
+    final processResumedCompleter = Completer<List<int>>();
+
+    final stdoutStream = Stream<List<int>>.fromFutures([
+      breakPointCompleter.future,
+      processAttachCompleter.future,
+      setupStopHooksCompleter.future,
+      platformStatusCompleter.future,
+      processResumedCompleter.future,
+    ]);
+
+    final stdinController = StreamController<List<int>>();
+
+    final processCompleter = Completer<void>();
+    final lldbCommand = FakeLLDBCommand(
+      command: const <String>['xcrun', 'lldb'],
+      completer: processCompleter,
+      stdin: io.IOSink(stdinController.sink),
+      stdout: stdoutStream,
+      stderr: const Stream.empty(),
+    );
+
+    final logger = BufferLogger.test();
+
+    final processManager = FakeLLDBProcessManager([lldbCommand]);
+    final processUtils = ProcessUtils(processManager: processManager, logger: logger);
+    final lldb = LLDB(
+      logger: logger,
+      processUtils: processUtils,
+      xcode: Xcode.test(
+        toolContext: FakeToolContext.macosHost(processManager: FakeProcessManager.any()),
+        xcodeProjectInterpreter: FakeXcodeProjectInterpreter(),
+      ),
+      deviceVersion: Version(16, 0, 0),
+    );
+
+    final Map<String, ({Completer<List<int>> completer, String out})?>
+    inputsAndOutputs = buildAttachInputsAndOutputs(
+      breakPointMatcher:
+          r"breakpoint set --auto-continue true --func-regex '^NOTIFY_DEBUGGER_ABOUT_RX_PAGES$'",
+      processResumingOutput: '1 location added to breakpoint 1\n',
+      breakPointCompleter: breakPointCompleter,
+      processAttachCompleter: processAttachCompleter,
+      setupStopHooksCompleter: setupStopHooksCompleter,
+      platformStatusCompleter: platformStatusCompleter,
+      processResumedCompleter: processResumedCompleter,
+    );
+
+    final sentLines = <String>[];
+    stdinController.stream.transform<String>(utf8.decoder).transform(const LineSplitter()).listen((
+      String line,
+    ) {
+      sentLines.add(line);
+      final ({Completer<List<int>> completer, String out})? x = inputsAndOutputs.remove(line);
+      if (x != null) {
+        x.completer.complete(utf8.encode(x.out));
+      }
+    });
+
+    final bool success = await lldb.attachAndStart(
+      deviceId: _deviceId,
+      appProcessId: _appProcessId,
+      lldbLogForwarder: FakeLLDBLogForwarder(),
+      mode: BuildMode.debug,
+      deviceSupport: createDeviceSupport(),
+    );
+    expect(success, isTrue);
+    final int deviceSelectIndex = sentLines.indexOf('device select $_deviceId');
+    final int createTargetIndex = sentLines.indexOf('script lldb.debugger.CreateTarget("")');
+    final int attachIndex = sentLines.indexOf('device process attach --pid $_appProcessId');
+    expect(deviceSelectIndex, greaterThanOrEqualTo(0));
+    expect(createTargetIndex, greaterThan(deviceSelectIndex));
+    expect(attachIndex, greaterThan(createTargetIndex));
+  });
+
   test('attachAndStart returns true on success for profile mode', () async {
     final processAttachCompleter = Completer<List<int>>();
     final setupStopHooksCompleter = Completer<List<int>>();
@@ -1164,6 +1243,7 @@ Map<String, ({Completer<List<int>> completer, String out})?> buildAttachInputsAn
   const platformStatusMatcher = 'platform status';
   return {
     'device select $_deviceId': null,
+    'script lldb.debugger.CreateTarget("")': null,
     if (breakPointCompleter != null) ...{
       breakPointMatcher: (
         out: 'Breakpoint $_breakpointId: no locations (pending).\n',
