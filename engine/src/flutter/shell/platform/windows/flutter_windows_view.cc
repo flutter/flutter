@@ -229,6 +229,17 @@ bool FlutterWindowsView::OnWindowSizeChanged(size_t width, size_t height) {
   bool surface_will_update =
       SurfaceWillUpdate(surface_->width(), surface_->height(), width, height);
   if (!surface_will_update) {
+    if (width > 0 && height > 0) {
+      // The window is back at the surface's size, but a resize to another
+      // size may still be pending, for example if an earlier resize timed out
+      // waiting for a frame. Retarget it to this size: otherwise every frame
+      // of this size is rejected and the view never presents again.
+      std::unique_lock<std::mutex> lock(resize_mutex_);
+      if (resize_status_ == ResizeState::kResizeStarted) {
+        resize_target_width_ = width;
+        resize_target_height_ = height;
+      }
+    }
     SendWindowMetrics(width, height, binding_handler_->GetDpiScale());
     return true;
   }
