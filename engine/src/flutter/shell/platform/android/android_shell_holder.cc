@@ -170,12 +170,7 @@ AndroidShellHolder::AndroidShellHolder(
       }
     });
 
-    shell_->RegisterImageDecoder(
-        [runner = task_runners.GetIOTaskRunner()](sk_sp<SkData> buffer) {
-          return AndroidImageGenerator::MakeFromData(std::move(buffer), runner);
-        },
-        -1);
-    FML_DLOG(INFO) << "Registered Android SDK image decoder (API level 28+)";
+    SetupShell(shell_.get());
   }
 
   platform_view_ = weak_platform_view;
@@ -204,6 +199,18 @@ AndroidShellHolder::AndroidShellHolder(
   FML_DCHECK(platform_view_);
   FML_DCHECK(thread_host_);
   is_valid_ = shell_ != nullptr;
+
+  SetupShell(shell_.get());
+}
+
+void AndroidShellHolder::SetupShell(Shell* shell) {
+  auto io_task_runner = shell->GetTaskRunners().GetIOTaskRunner();
+  shell->RegisterImageDecoder(
+      [runner = io_task_runner](sk_sp<SkData> buffer) {
+        return AndroidImageGenerator::MakeFromData(std::move(buffer), runner);
+      },
+      -1);
+  FML_DLOG(INFO) << "Registered Android SDK image decoder (API level 28+)";
 }
 
 AndroidShellHolder::~AndroidShellHolder() {
