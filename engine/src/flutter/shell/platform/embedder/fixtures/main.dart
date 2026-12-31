@@ -1671,6 +1671,34 @@ Future<void> render_impeller_image_snapshot_test() async {
 
 @pragma('vm:entry-point')
 // ignore: non_constant_identifier_names
+Future<void> render_image_snapshot_or_report_failure_test() async {
+  // Same as render_impeller_image_snapshot_test, but any error is reported as
+  // `false` so that the test fails instead of waiting forever.
+  try {
+    final recorder = PictureRecorder();
+    final canvas = Canvas(recorder);
+    const color = Color.fromARGB(255, 0, 0, 123);
+    canvas.drawPaint(Paint()..color = color);
+    final Picture picture = recorder.endRecording();
+
+    final Image image = await picture.toImage(100, 100);
+    final ByteData? imageData = await image.toByteData();
+    if (imageData == null) {
+      notifyBoolValue(false);
+      return;
+    }
+    final int pixel = imageData.getInt32(0);
+
+    final bool result = (pixel & 0xFF) == color.alpha && ((pixel >> 8) & 0xFF) == color.blue;
+    notifyBoolValue(result);
+  } catch (error) {
+    print('render_image_snapshot_or_report_failure_test failed: $error');
+    notifyBoolValue(false);
+  }
+}
+
+@pragma('vm:entry-point')
+// ignore: non_constant_identifier_names
 void render_impeller_platform_view() {
   PlatformDispatcher.instance.onBeginFrame = (Duration duration) {
     final builder = SceneBuilder();
