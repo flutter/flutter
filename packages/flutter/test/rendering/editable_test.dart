@@ -4,6 +4,7 @@
 
 import 'dart:math' as math;
 import 'dart:ui';
+import 'dart:ui' as ui show Image;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -72,6 +73,78 @@ class _FakeEditableTextState with TextSelectionDelegate {
 
   @override
   void copySelection(SelectionChangedCause cause) {}
+}
+
+/// A [RenderEditablePainter] that paints 10 pixels past the bounds of the
+/// [RenderEditable] on every side.
+class _PaintsPastTheBounds extends RenderEditablePainter {
+  @override
+  void paint(Canvas canvas, Size size, RenderEditable renderEditable) {
+    canvas.drawRect(
+      (Offset.zero & renderEditable.size).inflate(10.0),
+      Paint()..color = const Color(0xFF00FF00),
+    );
+  }
+
+  @override
+  bool shouldRepaint(RenderEditablePainter? oldDelegate) => false;
+}
+
+/// The clip of text that is not scrolled: the bounds of [editable], extended
+/// far past its sides, where the text is not clipped (see `_kUnclippedExtent`
+/// in the implementation).
+Rect _unscrolledTextClip(RenderEditable editable) {
+  return Rect.fromLTRB(-10000.0, 0.0, editable.size.width + 10000.0, editable.size.height);
+}
+
+/// Paints [editable] in the middle of an image of the given [size] and returns
+/// the rows (or the columns) of the image that have at least one pixel for
+/// which [isPainted] returns true.
+///
+/// The [editableWidth] and the [editableHeight] constrain the size of the
+/// [editable], which fills the image by default. The [afterLayout] callback is
+/// called once the [editable] has been laid out.
+Future<Set<int>> _paintedLines(
+  RenderEditable editable,
+  Size size,
+  bool Function(int r, int g, int b, int a) isPainted, {
+  bool columns = false,
+  double? editableWidth,
+  double? editableHeight,
+  void Function(RenderEditable editable)? afterLayout,
+}) async {
+  final boundary = RenderRepaintBoundary(
+    child: RenderPositionedBox(
+      child: RenderConstrainedBox(
+        additionalConstraints: BoxConstraints.tightFor(
+          width: editableWidth,
+          height: editableHeight,
+        ),
+        child: editable,
+      ),
+    ),
+  );
+  layout(boundary, constraints: BoxConstraints.tight(size));
+  afterLayout?.call(editable);
+  pumpFrame(phase: EnginePhase.composite);
+  final ui.Image image = await boundary.toImage();
+  final ByteData data = (await image.toByteData())!;
+  final lines = <int>{};
+  for (var y = 0; y < image.height; y++) {
+    for (var x = 0; x < image.width; x++) {
+      final int i = (y * image.width + x) * 4;
+      if (isPainted(
+        data.getUint8(i),
+        data.getUint8(i + 1),
+        data.getUint8(i + 2),
+        data.getUint8(i + 3),
+      )) {
+        lines.add(columns ? x : y);
+      }
+    }
+  }
+  image.dispose();
+  return lines;
 }
 
 void main() {
@@ -256,6 +329,723 @@ void main() {
       (Canvas canvas) => editable.paint(TestRecordingPaintingContext(canvas), Offset.zero),
       paints..clipRect(rect: const Rect.fromLTRB(0.0, 0.0, 500.0, 10.0)),
     );
+  });
+
+  // Regression test for https://github.com/flutter/flutter/issues/153240.
+  test('clips when the text fits horizontally but is taller than its line box', () {
+    final editable = RenderEditable(
+      text: const TextSpan(style: TextStyle(height: 0.5, fontSize: 10.0), text: 'A'),
+      startHandleLayerLink: LayerLink(),
+      endHandleLayerLink: LayerLink(),
+      textDirection: TextDirection.ltr,
+      locale: const Locale('en', 'US'),
+      offset: ViewportOffset.zero(),
+      textSelectionDelegate: _FakeEditableTextState(),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    layout(editable, constraints: BoxConstraints.loose(const Size(500.0, 500.0)));
+    expect(editable.size.height, lessThan(10.0));
+    expect(editable.maxScrollExtent, 0.0);
+    expect(
+      (Canvas canvas) => editable.paint(TestRecordingPaintingContext(canvas), Offset.zero),
+      paints
+        // The text is clipped vertically, but not horizontally since it fits.
+        ..clipRect(rect: _unscrolledTextClip(editable))
+        ..paragraph(),
+    );
+  });
+
+  test('the text is clipped only vertically when it fits, and the painters are not clipped', () {
+    final editable = RenderEditable(
+      text: const TextSpan(style: TextStyle(height: 1.0, fontSize: 10.0), text: 'A'),
+      startHandleLayerLink: LayerLink(),
+      endHandleLayerLink: LayerLink(),
+      textDirection: TextDirection.ltr,
+      locale: const Locale('en', 'US'),
+      offset: ViewportOffset.zero(),
+      textSelectionDelegate: _FakeEditableTextState(),
+      selection: const TextSelection.collapsed(offset: 0),
+    );
+    layout(editable, constraints: BoxConstraints.loose(const Size(500.0, 500.0)));
+    expect(editable.maxScrollExtent, 0.0);
+
+    Rect? approximatePaintClip() {
+      Rect? clip;
+      editable.visitChildren((RenderObject child) {
+        clip = editable.describeApproximatePaintClip(child);
+      });
+      return clip;
+    }
+
+    // Glyphs can extend slightly past the sides of their layout box, for
+    // example when the letter spacing is negative. That isn't overflow, so the
+    // text is only clipped vertically.
+    expect(
+      (Canvas canvas) => editable.paint(TestRecordingPaintingContext(canvas), Offset.zero),
+      paints
+        ..clipRect(rect: _unscrolledTextClip(editable))
+        ..paragraph(),
+    );
+
+    // The painters aren't clipped as long as the content doesn't overflow, as
+    // before.
+    expect(approximatePaintClip(), isNull);
+
+    // Scrolled content is clipped to the bounds.
+    editable.offset = ViewportOffset.fixed(10.0);
+    expect(approximatePaintClip(), Offset.zero & editable.size);
+  });
+
+  test('clips the selection to the bounds and the text vertically when the text fits', () {
+    final editable = RenderEditable(
+      backgroundCursorColor: _grey,
+      selectionColor: _black,
+      textDirection: TextDirection.ltr,
+      cursorColor: _red,
+      offset: ViewportOffset.zero(),
+      textSelectionDelegate: _FakeEditableTextState(),
+      text: const TextSpan(text: 'test', style: TextStyle(height: 1.0, fontSize: 10.0)),
+      startHandleLayerLink: LayerLink(),
+      endHandleLayerLink: LayerLink(),
+      selection: const TextSelection(
+        baseOffset: 0,
+        extentOffset: 3,
+        affinity: TextAffinity.upstream,
+      ),
+    );
+    layout(editable, constraints: BoxConstraints.loose(const Size(500.0, 500.0)));
+    expect(editable.maxScrollExtent, 0.0);
+
+    // The text can extend past the sides of the bounds, unlike the selection.
+    expect(editable, paintsExactlyCountTimes(#clipRect, 2));
+    expect(
+      editable,
+      paints
+        ..save()
+        ..clipRect(rect: Offset.zero & editable.size)
+        ..rect(color: _black)
+        ..restore()
+        ..save()
+        ..clipRect(rect: _unscrolledTextClip(editable))
+        ..paragraph()
+        ..restore(),
+    );
+  });
+
+  test('clips the selection and the text to the bounds when the text is scrolled', () {
+    final editable = RenderEditable(
+      backgroundCursorColor: _grey,
+      selectionColor: _black,
+      textDirection: TextDirection.ltr,
+      cursorColor: _red,
+      offset: ViewportOffset.fixed(5.0),
+      textSelectionDelegate: _FakeEditableTextState(),
+      text: const TextSpan(text: 'test', style: TextStyle(height: 1.0, fontSize: 10.0)),
+      startHandleLayerLink: LayerLink(),
+      endHandleLayerLink: LayerLink(),
+      selection: const TextSelection(
+        baseOffset: 0,
+        extentOffset: 3,
+        affinity: TextAffinity.upstream,
+      ),
+    );
+    layout(editable);
+
+    expect(editable, paintsExactlyCountTimes(#clipRect, 2));
+    expect(
+      editable,
+      paints
+        ..save()
+        ..clipRect(rect: Offset.zero & editable.size)
+        ..rect(color: _black)
+        ..restore()
+        ..save()
+        ..clipRect(rect: Offset.zero & editable.size)
+        ..paragraph()
+        ..restore(),
+    );
+  });
+
+  test('text taller than its line box is cut at the bounds in the painted output', () async {
+    RenderEditable createEditable(Clip clipBehavior) {
+      return RenderEditable(
+        text: const TextSpan(style: TextStyle(height: 0.5, fontSize: 10.0), text: 'A'),
+        startHandleLayerLink: LayerLink(),
+        endHandleLayerLink: LayerLink(),
+        textDirection: TextDirection.ltr,
+        offset: ViewportOffset.zero(),
+        textSelectionDelegate: _FakeEditableTextState(),
+        selection: const TextSelection.collapsed(offset: 0),
+        clipBehavior: clipBehavior,
+      );
+    }
+
+    bool isPainted(int r, int g, int b, int a) => a != 0;
+    const size = Size(30.0, 31.0);
+
+    // This is what was painted before: the glyph is taller than the line box.
+    final RenderEditable unclipped = createEditable(Clip.none);
+    final Set<int> unclippedRows = await _paintedLines(unclipped, size, isPainted);
+    final double top = (size.height - unclipped.size.height) / 2;
+    final double bottom = top + unclipped.size.height;
+    bool isInside(int y) => y >= top && y < bottom;
+    expect(unclippedRows.any((int y) => !isInside(y)), isTrue);
+
+    final Set<int> clippedRows = await _paintedLines(
+      createEditable(Clip.hardEdge),
+      size,
+      isPainted,
+    );
+    expect(clippedRows, isNotEmpty);
+    expect(clippedRows.every(isInside), isTrue);
+    // What is inside of the line box is not changed.
+    expect(clippedRows, unclippedRows.where(isInside).toSet());
+  });
+
+  test(
+    'the caret is not cropped when it is taller than the line box in the painted output',
+    () async {
+      RenderEditable createEditable(Clip clipBehavior) {
+        return RenderEditable(
+          backgroundCursorColor: _grey,
+          cursorColor: _red,
+          // Taller than the line, like the caret on iOS and macOS.
+          cursorHeight: 30.0,
+          showCursor: ValueNotifier<bool>(true),
+          textDirection: TextDirection.ltr,
+          offset: ViewportOffset.zero(),
+          textSelectionDelegate: _FakeEditableTextState(),
+          text: const TextSpan(text: 'test', style: TextStyle(height: 1.0, fontSize: 10.0)),
+          startHandleLayerLink: LayerLink(),
+          endHandleLayerLink: LayerLink(),
+          selection: const TextSelection.collapsed(offset: 0),
+          clipBehavior: clipBehavior,
+        );
+      }
+
+      bool isRed(int r, int g, int b, int a) => r > 200 && g < 50 && b < 50 && a == 255;
+      const size = Size(60.0, 61.0);
+
+      final RenderEditable unclipped = createEditable(Clip.none);
+      final Set<int> unclippedRows = await _paintedLines(unclipped, size, isRed);
+      final double top = (size.height - unclipped.size.height) / 2;
+      final double bottom = top + unclipped.size.height;
+      expect(unclippedRows.any((int y) => y < top), isTrue);
+      expect(unclippedRows.any((int y) => y >= bottom), isTrue);
+
+      // The same pixels are painted by default.
+      expect(await _paintedLines(createEditable(Clip.hardEdge), size, isRed), unclippedRows);
+    },
+  );
+
+  test('keeps the glyph overhang past the sides of the line box in the painted output', () async {
+    RenderEditable createEditable(Clip clipBehavior) {
+      return RenderEditable(
+        // A negative letter spacing moves the first glyph past the left side of its layout box.
+        text: const TextSpan(style: TextStyle(fontSize: 10.0, letterSpacing: -8.0), text: 'AA'),
+        startHandleLayerLink: LayerLink(),
+        endHandleLayerLink: LayerLink(),
+        textDirection: TextDirection.ltr,
+        offset: ViewportOffset.zero(),
+        textSelectionDelegate: _FakeEditableTextState(),
+        selection: const TextSelection.collapsed(offset: 0),
+        clipBehavior: clipBehavior,
+      );
+    }
+
+    bool isPainted(int r, int g, int b, int a) => a != 0;
+    const size = Size(60.0, 30.0);
+    const editableWidth = 20.0;
+
+    final RenderEditable unclipped = createEditable(Clip.none);
+    final Set<int> unclippedColumns = await _paintedLines(
+      unclipped,
+      size,
+      isPainted,
+      columns: true,
+      editableWidth: editableWidth,
+    );
+    final double left = (size.width - editableWidth) / 2;
+    expect(unclipped.maxScrollExtent, 0.0);
+    expect(unclippedColumns.any((int x) => x < left), isTrue);
+
+    final Set<int> clippedColumns = await _paintedLines(
+      createEditable(Clip.hardEdge),
+      size,
+      isPainted,
+      columns: true,
+      editableWidth: editableWidth,
+    );
+    expect(clippedColumns, unclippedColumns);
+  });
+
+  test(
+    'does not crop the caret when it is taller than the line box and the text is scrolled',
+    () async {
+      RenderEditable createEditable(Clip clipBehavior) {
+        return RenderEditable(
+          backgroundCursorColor: _grey,
+          cursorColor: _red,
+          // Taller than the line, like the caret on iOS and macOS.
+          cursorHeight: 30.0,
+          showCursor: ValueNotifier<bool>(true),
+          textDirection: TextDirection.ltr,
+          offset: ViewportOffset.zero(),
+          textSelectionDelegate: _FakeEditableTextState(),
+          text: const TextSpan(text: 'testtesttest', style: TextStyle(height: 1.0, fontSize: 10.0)),
+          startHandleLayerLink: LayerLink(),
+          endHandleLayerLink: LayerLink(),
+          selection: const TextSelection.collapsed(offset: 0),
+          clipBehavior: clipBehavior,
+        );
+      }
+
+      bool isRed(int r, int g, int b, int a) => r > 200 && g < 50 && b < 50 && a == 255;
+      const size = Size(60.0, 61.0);
+      const editableWidth = 40.0;
+
+      final RenderEditable unclipped = createEditable(Clip.none);
+      final Set<int> unclippedRows = await _paintedLines(
+        unclipped,
+        size,
+        isRed,
+        editableWidth: editableWidth,
+      );
+      expect(unclipped.maxScrollExtent, greaterThan(0.0));
+      final double top = (size.height - unclipped.size.height) / 2;
+      final double bottom = top + unclipped.size.height;
+      expect(unclippedRows.any((int y) => y < top), isTrue);
+      expect(unclippedRows.any((int y) => y >= bottom), isTrue);
+
+      // The same pixels are painted by default.
+      final Set<int> clippedRows = await _paintedLines(
+        createEditable(Clip.hardEdge),
+        size,
+        isRed,
+        editableWidth: editableWidth,
+      );
+      expect(clippedRows, unclippedRows);
+    },
+  );
+
+  test('clips a custom painter to the bounds only when the content overflows, as before', () async {
+    bool isGreen(int r, int g, int b, int a) => r < 50 && g > 200 && b < 50 && a == 255;
+    const size = Size(80.0, 60.0);
+
+    for (final text in <String>['te', 'testtesttest']) {
+      for (final foreground in <bool>[false, true]) {
+        RenderEditable createEditable(Clip clipBehavior) {
+          final painter = _PaintsPastTheBounds();
+          return RenderEditable(
+            // Transparent, so that it doesn't cover what the background painter paints.
+            text: TextSpan(
+              text: text,
+              style: const TextStyle(height: 1.0, fontSize: 10.0, color: Color(0x00000000)),
+            ),
+            startHandleLayerLink: LayerLink(),
+            endHandleLayerLink: LayerLink(),
+            textDirection: TextDirection.ltr,
+            offset: ViewportOffset.zero(),
+            textSelectionDelegate: _FakeEditableTextState(),
+            selection: const TextSelection.collapsed(offset: 0),
+            painter: foreground ? null : painter,
+            foregroundPainter: foreground ? painter : null,
+            clipBehavior: clipBehavior,
+          );
+        }
+
+        const editableWidth = 40.0;
+        final reason = 'text: $text, foreground: $foreground';
+        for (final columns in <bool>[false, true]) {
+          final RenderEditable unclipped = createEditable(Clip.none);
+          final Set<int> unclippedLines = await _paintedLines(
+            unclipped,
+            size,
+            isGreen,
+            columns: columns,
+            editableWidth: editableWidth,
+          );
+          expect(unclipped.maxScrollExtent > 0.0, text.length > 2, reason: reason);
+          final double start = columns
+              ? (size.width - editableWidth) / 2
+              : (size.height - unclipped.size.height) / 2;
+          final double end = start + (columns ? editableWidth : unclipped.size.height);
+          bool isInside(int line) => line >= start && line < end;
+          expect(unclippedLines.every(isInside), isFalse, reason: reason);
+
+          final Set<int> clippedLines = await _paintedLines(
+            createEditable(Clip.hardEdge),
+            size,
+            isGreen,
+            columns: columns,
+            editableWidth: editableWidth,
+          );
+          expect(clippedLines, isNotEmpty, reason: reason);
+          if (text.length > 2) {
+            expect(clippedLines.every(isInside), isTrue, reason: reason);
+          } else {
+            // Nothing overflows, so a custom painter is left alone, as it was.
+            expect(clippedLines, unclippedLines, reason: reason);
+          }
+        }
+      }
+    }
+  });
+
+  test('does not clip the floating cursor to the bounds, also when the text is scrolled', () async {
+    RenderEditable createEditable(Clip clipBehavior) {
+      return RenderEditable(
+        backgroundCursorColor: _grey,
+        cursorColor: _red,
+        showCursor: ValueNotifier<bool>(true),
+        textDirection: TextDirection.ltr,
+        offset: ViewportOffset.zero(),
+        textSelectionDelegate: _FakeEditableTextState(),
+        text: const TextSpan(text: 'testtesttest', style: TextStyle(height: 1.0, fontSize: 10.0)),
+        startHandleLayerLink: LayerLink(),
+        endHandleLayerLink: LayerLink(),
+        selection: const TextSelection.collapsed(offset: 0),
+        clipBehavior: clipBehavior,
+      );
+    }
+
+    // The floating cursor is painted with some transparency.
+    bool isCursor(int r, int g, int b, int a) => r > 150 && g < 50 && b < 50 && a > 100;
+    const size = Size(60.0, 30.0);
+    const editableWidth = 40.0;
+    // It can be moved up to floatingCursorAddedMargin past the bounds, which is
+    // where it is painted: left of the editable.
+    void moveToTheLeftLimit(RenderEditable editable) {
+      editable.setFloatingCursor(
+        FloatingCursorDragState.Start,
+        Offset(-editable.floatingCursorAddedMargin.left, 0.0),
+        const TextPosition(offset: 0),
+      );
+    }
+
+    final RenderEditable unclipped = createEditable(Clip.none);
+    final Set<int> unclippedColumns = await _paintedLines(
+      unclipped,
+      size,
+      isCursor,
+      columns: true,
+      editableWidth: editableWidth,
+      afterLayout: moveToTheLeftLimit,
+    );
+    expect(unclipped.maxScrollExtent, greaterThan(0.0));
+    final double left = (size.width - editableWidth) / 2;
+    expect(unclippedColumns, isNotEmpty);
+    expect(unclippedColumns.every((int x) => x < left), isTrue);
+
+    final Set<int> clippedColumns = await _paintedLines(
+      createEditable(Clip.hardEdge),
+      size,
+      isCursor,
+      columns: true,
+      editableWidth: editableWidth,
+      afterLayout: moveToTheLeftLimit,
+    );
+    expect(clippedColumns, unclippedColumns);
+  });
+
+  test('clips what is painted for an editable that is shorter than its line', () async {
+    // The line is 10 pixels tall, but the editable only 4.
+    const size = Size(60.0, 60.0);
+    const editableWidth = 50.0;
+    const editableHeight = 4.0;
+
+    for (final selected in <bool>[true, false]) {
+      RenderEditable createEditable(Clip clipBehavior) {
+        return RenderEditable(
+          backgroundCursorColor: _grey,
+          cursorColor: _red,
+          cursorHeight: 10.0,
+          selectionColor: _blue,
+          showCursor: ValueNotifier<bool>(true),
+          textDirection: TextDirection.ltr,
+          offset: ViewportOffset.zero(),
+          textSelectionDelegate: _FakeEditableTextState(),
+          // Transparent, so that it doesn't cover what is painted beneath it.
+          text: const TextSpan(
+            text: 'test',
+            style: TextStyle(height: 1.0, fontSize: 10.0, color: Color(0x00000000)),
+          ),
+          startHandleLayerLink: LayerLink(),
+          endHandleLayerLink: LayerLink(),
+          selection: selected
+              ? const TextSelection(baseOffset: 0, extentOffset: 3)
+              : const TextSelection.collapsed(offset: 0),
+          clipBehavior: clipBehavior,
+        );
+      }
+
+      bool isPainted(int r, int g, int b, int a) {
+        return selected
+            ? b > 200 && r < 50 && g < 50 && a == 255
+            : r > 200 && g < 50 && b < 50 && a == 255;
+      }
+
+      final Set<int> unclippedRows = await _paintedLines(
+        createEditable(Clip.none),
+        size,
+        isPainted,
+        editableWidth: editableWidth,
+        editableHeight: editableHeight,
+      );
+      final Set<int> clippedRows = await _paintedLines(
+        createEditable(Clip.hardEdge),
+        size,
+        isPainted,
+        editableWidth: editableWidth,
+        editableHeight: editableHeight,
+      );
+
+      final double bottom = (size.height + editableHeight) / 2;
+      // The caret can be a pixel past the bounds, but not more.
+      final double limit = selected ? bottom : bottom + 1.0;
+      expect(unclippedRows.any((int y) => y >= limit), isTrue, reason: 'selected: $selected');
+      expect(clippedRows, isNotEmpty, reason: 'selected: $selected');
+      expect(clippedRows.every((int y) => y < limit), isTrue, reason: 'selected: $selected');
+      expect(clippedRows, unclippedRows.where((int y) => y < limit).toSet());
+    }
+  });
+
+  test(
+    'does not crop the caret on the first line of a multi-line editable that is scrolled',
+    () async {
+      RenderEditable createEditable(Clip clipBehavior) {
+        return RenderEditable(
+          backgroundCursorColor: _grey,
+          cursorColor: _red,
+          // Taller than the line, like the caret on iOS and macOS.
+          cursorHeight: 30.0,
+          showCursor: ValueNotifier<bool>(true),
+          maxLines: 3,
+          textDirection: TextDirection.ltr,
+          offset: ViewportOffset.zero(),
+          textSelectionDelegate: _FakeEditableTextState(),
+          text: const TextSpan(
+            text: 'a\nb\nc\nd\ne',
+            style: TextStyle(height: 1.0, fontSize: 10.0),
+          ),
+          startHandleLayerLink: LayerLink(),
+          endHandleLayerLink: LayerLink(),
+          selection: const TextSelection.collapsed(offset: 0),
+          clipBehavior: clipBehavior,
+        );
+      }
+
+      bool isRed(int r, int g, int b, int a) => r > 200 && g < 50 && b < 50 && a == 255;
+      const size = Size(60.0, 80.0);
+      const editableWidth = 40.0;
+
+      final RenderEditable unclipped = createEditable(Clip.none);
+      final Set<int> unclippedRows = await _paintedLines(
+        unclipped,
+        size,
+        isRed,
+        editableWidth: editableWidth,
+      );
+      expect(unclipped.maxScrollExtent, greaterThan(0.0));
+      final double top = (size.height - unclipped.size.height) / 2;
+      expect(unclippedRows.any((int y) => y < top), isTrue);
+
+      // The line is entirely in view, so the caret is too.
+      final Set<int> clippedRows = await _paintedLines(
+        createEditable(Clip.hardEdge),
+        size,
+        isRed,
+        editableWidth: editableWidth,
+      );
+      expect(clippedRows, unclippedRows);
+    },
+  );
+
+  test('does not paint the caret of a line that is scrolled out of view', () async {
+    RenderEditable createEditable(Clip clipBehavior) {
+      return RenderEditable(
+        backgroundCursorColor: _grey,
+        cursorColor: _red,
+        cursorHeight: 30.0,
+        showCursor: ValueNotifier<bool>(true),
+        maxLines: 3,
+        textDirection: TextDirection.ltr,
+        // The first line is above the editable.
+        offset: ViewportOffset.fixed(20.0),
+        textSelectionDelegate: _FakeEditableTextState(),
+        text: const TextSpan(text: 'a\nb\nc\nd\ne', style: TextStyle(height: 1.0, fontSize: 10.0)),
+        startHandleLayerLink: LayerLink(),
+        endHandleLayerLink: LayerLink(),
+        selection: const TextSelection.collapsed(offset: 0),
+        clipBehavior: clipBehavior,
+      );
+    }
+
+    bool isRed(int r, int g, int b, int a) => r > 200 && g < 50 && b < 50 && a == 255;
+    const size = Size(60.0, 80.0);
+    const editableWidth = 40.0;
+
+    expect(
+      await _paintedLines(createEditable(Clip.none), size, isRed, editableWidth: editableWidth),
+      isNotEmpty,
+    );
+    expect(
+      await _paintedLines(createEditable(Clip.hardEdge), size, isRed, editableWidth: editableWidth),
+      isEmpty,
+    );
+  });
+
+  test('does not clip anything when the clipBehavior is Clip.none', () {
+    final editable = RenderEditable(
+      backgroundCursorColor: _grey,
+      selectionColor: _black,
+      cursorColor: _red,
+      showCursor: ValueNotifier<bool>(true),
+      textDirection: TextDirection.ltr,
+      // Scrolled, which is when everything is clipped by default.
+      offset: ViewportOffset.fixed(5.0),
+      textSelectionDelegate: _FakeEditableTextState(),
+      text: const TextSpan(text: 'test', style: TextStyle(height: 1.0, fontSize: 10.0)),
+      startHandleLayerLink: LayerLink(),
+      endHandleLayerLink: LayerLink(),
+      selection: const TextSelection(
+        baseOffset: 0,
+        extentOffset: 3,
+        affinity: TextAffinity.upstream,
+      ),
+      clipBehavior: Clip.none,
+    );
+    layout(editable);
+
+    expect(editable, paintsExactlyCountTimes(#clipRect, 0));
+    expect(
+      editable,
+      paints
+        ..rect(color: _black)
+        ..paragraph(),
+    );
+  });
+
+  // An inline child is part of the content, so it is clipped like the text is: also when it is
+  // taller than the editable while the content fits, as when it is scrolled.
+  test('clips an inline child that is taller than the editable, scrolled or not', () async {
+    // The editable is 12 pixels tall, while the line that its inline child is in is 24 pixels tall.
+    const size = Size(120.0, 60.0);
+    const editableWidth = 100.0;
+    const editableHeight = 12.0;
+    bool isChild(int r, int g, int b, int a) => b > 200 && r < 50 && g < 50 && a == 255;
+
+    for (final composited in <bool>[false, true]) {
+      for (final scrolled in <bool>[false, true]) {
+        RenderEditable createEditable(Clip clipBehavior) {
+          RenderBox child = RenderConstrainedBox(
+            additionalConstraints: const BoxConstraints.tightFor(width: 10.0, height: 24.0),
+            child: RenderDecoratedBox(decoration: const BoxDecoration(color: Color(0xFF0000FF))),
+          );
+          if (composited) {
+            // A repaint boundary needs compositing, so the clip is a layer.
+            child = RenderRepaintBoundary(child: child);
+          }
+          final children = <RenderBox>[child];
+          final editable = RenderEditable(
+            backgroundCursorColor: _grey,
+            cursorColor: _red,
+            showCursor: ValueNotifier<bool>(false),
+            textDirection: TextDirection.ltr,
+            offset: scrolled ? ViewportOffset.fixed(1.0) : ViewportOffset.zero(),
+            textSelectionDelegate: _FakeEditableTextState(),
+            text: const TextSpan(
+              style: TextStyle(height: 1.0, fontSize: 10.0),
+              children: <InlineSpan>[
+                TextSpan(text: 'ab'),
+                WidgetSpan(child: SizedBox(width: 10.0, height: 24.0)),
+                TextSpan(text: 'cd'),
+              ],
+            ),
+            startHandleLayerLink: LayerLink(),
+            endHandleLayerLink: LayerLink(),
+            selection: const TextSelection.collapsed(offset: 0),
+            clipBehavior: clipBehavior,
+            children: children,
+          );
+          _applyParentData(children, editable.text!);
+          return editable;
+        }
+
+        final reason = 'composited: $composited, scrolled: $scrolled';
+        final RenderEditable unclipped = createEditable(Clip.none);
+        final Set<int> unclippedRows = await _paintedLines(
+          unclipped,
+          size,
+          isChild,
+          editableWidth: editableWidth,
+          editableHeight: editableHeight,
+        );
+        expect(unclipped.size.height, editableHeight, reason: reason);
+        expect(unclipped.maxScrollExtent, 0.0, reason: reason);
+        final double top = (size.height - editableHeight) / 2;
+        final double bottom = top + editableHeight;
+        bool isInside(int y) => y >= top && y < bottom;
+        // The child is taller than the editable.
+        expect(unclippedRows.any((int y) => !isInside(y)), isTrue, reason: reason);
+
+        final Set<int> clippedRows = await _paintedLines(
+          createEditable(Clip.hardEdge),
+          size,
+          isChild,
+          editableWidth: editableWidth,
+          editableHeight: editableHeight,
+        );
+        expect(clippedRows, isNotEmpty, reason: reason);
+        expect(clippedRows.every(isInside), isTrue, reason: reason);
+        // What is inside of the editable is not changed.
+        expect(clippedRows, unclippedRows.where(isInside).toSet(), reason: reason);
+      }
+    }
+  });
+
+  test('describes how the inline children are clipped in describeApproximatePaintClip', () {
+    final RenderBox child = RenderConstrainedBox(
+      additionalConstraints: const BoxConstraints.tightFor(width: 10.0, height: 24.0),
+    );
+    final children = <RenderBox>[child];
+    final editable = RenderEditable(
+      backgroundCursorColor: _grey,
+      cursorColor: _red,
+      textDirection: TextDirection.ltr,
+      offset: ViewportOffset.zero(),
+      textSelectionDelegate: _FakeEditableTextState(),
+      text: const TextSpan(
+        style: TextStyle(height: 1.0, fontSize: 10.0),
+        children: <InlineSpan>[
+          TextSpan(text: 'ab'),
+          WidgetSpan(child: SizedBox(width: 10.0, height: 24.0)),
+        ],
+      ),
+      startHandleLayerLink: LayerLink(),
+      endHandleLayerLink: LayerLink(),
+      selection: const TextSelection.collapsed(offset: 0),
+      children: children,
+    );
+    _applyParentData(children, editable.text!);
+    layout(editable, constraints: BoxConstraints.tight(const Size(100.0, 12.0)));
+    expect(editable.maxScrollExtent, 0.0);
+
+    // The inline child is clipped vertically, like the text, even though the content fits.
+    expect(editable.describeApproximatePaintClip(child), _unscrolledTextClip(editable));
+    // The painters are not clipped as long as the content fits, as before.
+    editable.visitChildren((RenderObject renderObject) {
+      if (renderObject != child) {
+        expect(editable.describeApproximatePaintClip(renderObject), isNull);
+      }
+    });
+
+    // Scrolled content is clipped to the bounds.
+    editable.offset = ViewportOffset.fixed(1.0);
+    expect(editable.describeApproximatePaintClip(child), Offset.zero & editable.size);
+
+    editable.clipBehavior = Clip.none;
+    expect(editable.describeApproximatePaintClip(child), isNull);
   });
 
   test('Can change cursor color, radius, visibility', () {
