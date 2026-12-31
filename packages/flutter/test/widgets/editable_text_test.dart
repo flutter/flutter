@@ -9980,6 +9980,76 @@ void main() {
     expect(editableScrollController.offset, 0);
   });
 
+  // Regression tests for https://github.com/flutter/flutter/issues/199250.
+  for (final fieldHeight in <double>[10.0, 20.0]) {
+    testWidgets('reveals the caret in a multiline field of height $fieldHeight with 20.0 lines', (
+      WidgetTester tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 200.0,
+              height: fieldHeight,
+              child: EditableText(
+                maxLines: null,
+                expands: true,
+                controller: controller,
+                focusNode: focusNode,
+                style: const TextStyle(fontSize: 20.0, height: 1.0),
+                strutStyle: StrutStyle.disabled,
+                cursorColor: Colors.blue,
+                backgroundCursorColor: Colors.grey,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.enterText(find.byType(EditableText), 'a\nb\nc');
+      await tester.pumpAndSettle();
+
+      // The caret's line is centered in the field.
+      final RenderEditable renderEditable = findRenderEditable(tester);
+      final Rect caretRect = renderEditable.getLocalRectForCaret(controller.selection.extent);
+      expect(caretRect.center.dy, fieldHeight / 2.0);
+    });
+  }
+
+  testWidgets('reveals the caret in a single-line field narrower than the caret', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 10.0,
+            child: EditableText(
+              controller: controller,
+              focusNode: focusNode,
+              style: const TextStyle(fontSize: 20.0, height: 1.0),
+              cursorWidth: 16.0,
+              cursorColor: Colors.blue,
+              backgroundCursorColor: Colors.grey,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    controller.text = 'abcdef';
+    controller.selection = const TextSelection.collapsed(offset: 3);
+    await tester.pump();
+    final EditableTextState state = tester.state<EditableTextState>(find.byType(EditableText));
+    state.bringIntoView(const TextPosition(offset: 3));
+    await tester.pumpAndSettle();
+
+    final Rect caretRect = state.renderEditable.getLocalRectForCaret(const TextPosition(offset: 3));
+    expect(caretRect.center.dx, 5.0);
+  });
+
   testWidgets('bringIntoView does nothing if the physics prohibits implicit scrolling', (
     WidgetTester tester,
   ) async {
