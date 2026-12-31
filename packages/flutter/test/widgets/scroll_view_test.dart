@@ -1002,6 +1002,48 @@ void main() {
     expect(textField.focusNode.hasFocus, isFalse);
   });
 
+  for (final ScrollViewKeyboardDismissBehavior behavior
+      in ScrollViewKeyboardDismissBehavior.values) {
+    testWidgets('CustomScrollView keyboard dismissal on overscroll: $behavior', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/154565.
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      final focusNode = FocusNode();
+      addTearDown(focusNode.dispose);
+      await tester.pumpWidget(
+        TestWidgetsApp(
+          home: CustomScrollView(
+            controller: controller,
+            physics: const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics()),
+            keyboardDismissBehavior: behavior,
+            slivers: <Widget>[SliverToBoxAdapter(child: TestTextField(focusNode: focusNode))],
+          ),
+        ),
+      );
+
+      await tester.showKeyboard(find.byType(EditableText));
+      expect(focusNode.hasFocus, isTrue);
+      expect(controller.position.maxScrollExtent, 0.0);
+
+      // A programmatic overscroll should keep the keyboard open.
+      final Future<void> scroll = controller.animateTo(
+        80.0,
+        duration: const Duration(milliseconds: 100),
+        curve: Curves.linear,
+      );
+      await tester.pumpAndSettle();
+      await scroll;
+      expect(focusNode.hasFocus, isTrue);
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0.0, -80.0));
+      await tester.pump();
+      expect(controller.offset, 0.0);
+      expect(focusNode.hasFocus, behavior == ScrollViewKeyboardDismissBehavior.manual);
+    });
+  }
+
   testWidgets('Can jumpTo during drag', (WidgetTester tester) async {
     final log = <Type>[];
     final controller = ScrollController();

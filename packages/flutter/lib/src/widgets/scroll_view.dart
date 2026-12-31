@@ -548,14 +548,15 @@ abstract class ScrollView extends StatelessWidget {
         ScrollConfiguration.of(context).getKeyboardDismissBehavior(context);
 
     if (effectiveKeyboardDismissBehavior == ScrollViewKeyboardDismissBehavior.onDrag) {
-      return NotificationListener<ScrollUpdateNotification>(
+      return NotificationListener<ScrollNotification>(
         child: scrollableResult,
-        onNotification: (ScrollUpdateNotification notification) {
-          final FocusScopeNode currentScope = FocusScope.of(context);
-          if (notification.dragDetails != null &&
-              !currentScope.hasPrimaryFocus &&
-              currentScope.hasFocus) {
-            FocusManager.instance.primaryFocus?.unfocus();
+        onNotification: (ScrollNotification notification) {
+          if ((notification is ScrollUpdateNotification && notification.dragDetails != null) ||
+              (notification is OverscrollNotification && notification.dragDetails != null)) {
+            final FocusScopeNode currentScope = FocusScope.of(context);
+            if (!currentScope.hasPrimaryFocus && currentScope.hasFocus) {
+              FocusManager.instance.primaryFocus?.unfocus();
+            }
           }
           return false;
         },
