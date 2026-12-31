@@ -335,16 +335,22 @@ class _TwoDimensionalViewportElement extends RenderObjectElement
   }
 
   @override
-  void _buildChild(ChildVicinity vicinity) {
+  bool _buildChild(ChildVicinity vicinity) {
     assert(_debugIsDoingLayout);
+    var builtChild = false;
     owner!.buildScope(this, () {
       final Widget? newWidget = (widget as TwoDimensionalViewport).delegate.build(this, vicinity);
       if (newWidget == null) {
         return;
       }
       final Element? oldElement = _retrieveOldElement(newWidget, vicinity);
+      final Object? oldSlot = oldElement?.slot;
       final Element? newChild = updateChild(oldElement, newWidget, vicinity);
       assert(newChild != null);
+      if (oldSlot == vicinity && identical(oldElement, newChild)) {
+        // An unchanged slot does not trigger moveRenderObjectChild.
+        renderObject._restoreKeptAliveChild(vicinity);
+      }
       // Ensure we are not overwriting an existing child.
       assert(_newVicinityToChild![vicinity] == null);
       _newVicinityToChild![vicinity] = newChild!;
@@ -353,7 +359,9 @@ class _TwoDimensionalViewportElement extends RenderObjectElement
         assert(_newKeyToChild![newWidget.key!] == null);
         _newKeyToChild![newWidget.key!] = newChild;
       }
+      builtChild = true;
     });
+    return builtChild;
   }
 
   Element? _retrieveOldElement(Widget newWidget, ChildVicinity vicinity) {
@@ -507,7 +515,8 @@ class TwoDimensionalViewportParentData extends ParentData with KeepAliveParentDa
   Offset? paintOffset;
 
   @override
-  bool get keptAlive => keepAlive && !isVisible;
+  bool get keptAlive => _keptAlive;
+  bool _keptAlive = false;
 
   @override
   String toString() {
@@ -574,12 +583,7 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
                    CacheExtentStyle.viewport => ScrollCacheExtent.viewport(cacheExtent),
                  }
                : RenderAbstractViewport.kDefaultScrollCacheExtent),
-       _hasSetCacheExtentStyle = cacheExtentStyle != null || scrollCacheExtent != null {
-    assert(() {
-      _debugDanglingKeepAlives = <RenderBox>[];
-      return true;
-    }());
-  }
+       _hasSetCacheExtentStyle = cacheExtentStyle != null || scrollCacheExtent != null;
 
   bool _hasSetCacheExtentStyle;
 
@@ -794,15 +798,12 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
   final TwoDimensionalChildManager _childManager;
   final Map<ChildVicinity, RenderBox> _children = <ChildVicinity, RenderBox>{};
 
-  /// Children that have been laid out (or re-used) during the course of
-  /// performLayout, used to update the keep alive bucket at the end of
-  /// performLayout.
-  final Map<ChildVicinity, RenderBox> _activeChildrenForLayoutPass = <ChildVicinity, RenderBox>{};
+  /// Slots requested by [layoutChildSequence], including slots for which the
+  /// delegate no longer supplies a child.
+  final Set<ChildVicinity> _requestedVicinities = <ChildVicinity>{};
 
-  /// The nodes being kept alive despite not being visible.
+  /// Kept-alive children parked outside [_children] until layout needs them again.
   final Map<ChildVicinity, RenderBox> _keepAliveBucket = <ChildVicinity, RenderBox>{};
-
-  late List<RenderBox> _debugDanglingKeepAlives;
 
   bool _hasVisualOverflow = false;
   final LayerHandle<ClipRectLayer> _clipRectLayer = LayerHandle<ClipRectLayer>();
@@ -967,12 +968,12 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
 
   @override
   List<DiagnosticsNode> debugDescribeChildren() {
-    final debugChildren = <DiagnosticsNode>[
-      ..._children.keys.map<DiagnosticsNode>((ChildVicinity vicinity) {
-        return _children[vicinity]!.toDiagnosticsNode(name: vicinity.toString());
-      }),
+    return <DiagnosticsNode>[
+      for (final MapEntry<ChildVicinity, RenderBox> entry in _children.entries)
+        entry.value.toDiagnosticsNode(name: entry.key.toString()),
+      for (final MapEntry<ChildVicinity, RenderBox> entry in _keepAliveBucket.entries)
+        entry.value.toDiagnosticsNode(name: entry.key.toString()),
     ];
-    return debugChildren;
   }
 
   @override
@@ -1336,7 +1337,7 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
     _hasVisualOverflow = false;
     _firstChild = null;
     _lastChild = null;
-    _activeChildrenForLayoutPass.clear();
+    _requestedVicinities.clear();
     _childManager._startLayout();
 
     // Subclass lays out children.
@@ -1349,7 +1350,6 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
     invokeLayoutCallback<BoxConstraints>((BoxConstraints _) {
       _childManager._endLayout();
       assert(_debugOrphans?.isEmpty ?? true);
-      assert(_debugDanglingKeepAlives.isEmpty);
       // Ensure we are not keeping anything alive that should not be any longer.
       assert(
         _keepAliveBucket.values.where((RenderBox child) {
@@ -1363,16 +1363,27 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
   }
 
   void _cacheKeepAlives() {
-    final List<RenderBox> remainingChildren = _children.values
-        .toSet()
-        .difference(_activeChildrenForLayoutPass.values.toSet())
-        .toList();
-    for (final child in remainingChildren) {
+    for (final MapEntry<ChildVicinity, RenderBox> entry in _keepAliveBucket.entries) {
+      if (!_requestedVicinities.contains(entry.key) && parentDataOf(entry.value).keepAlive) {
+        _childManager._reuseChild(entry.key);
+      }
+    }
+    for (final ChildVicinity vicinity in _children.keys.toList()) {
+      if (_requestedVicinities.contains(vicinity)) {
+        continue;
+      }
+      final RenderBox child = _children[vicinity]!;
       final TwoDimensionalViewportParentData childParentData = parentDataOf(child);
       if (childParentData.keepAlive) {
-        _keepAliveBucket[childParentData.vicinity] = child;
+        assert(!_keepAliveBucket.containsKey(vicinity));
+        _children.remove(vicinity);
+        _keepAliveBucket[vicinity] = child;
+        childParentData._keptAlive = true;
+        childParentData._paintExtent = Size.zero;
+        childParentData._previousSibling = null;
+        childParentData._nextSibling = null;
         // Let the child manager know we intend to keep this.
-        _childManager._reuseChild(childParentData.vicinity);
+        _childManager._reuseChild(vicinity);
       }
     }
   }
@@ -1493,13 +1504,18 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
     assert(vicinity != ChildVicinity.invalid);
     // This should only be called during layout.
     assert(debugDoingThisLayout);
+    _requestedVicinities.add(vicinity);
     if (_needsDelegateRebuild ||
         (!_children.containsKey(vicinity) && !_keepAliveBucket.containsKey(vicinity))) {
+      var builtChild = false;
       invokeLayoutCallback<BoxConstraints>((BoxConstraints _) {
-        _childManager._buildChild(vicinity);
+        builtChild = _childManager._buildChild(vicinity);
       });
+      if (!builtChild) {
+        return null;
+      }
     } else {
-      _keepAliveBucket.remove(vicinity);
+      _restoreKeptAliveChild(vicinity);
       _childManager._reuseChild(vicinity);
     }
     if (!_children.containsKey(vicinity)) {
@@ -1510,7 +1526,6 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
 
     assert(_children.containsKey(vicinity));
     final RenderBox child = _children[vicinity]!;
-    _activeChildrenForLayoutPass[vicinity] = child;
     parentDataOf(child).vicinity = vicinity;
     _currentChildVicinities.add(vicinity);
     return child;
@@ -1680,6 +1695,13 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
 
   // ---- Called from _TwoDimensionalViewportElement ----
 
+  void _restoreKeptAliveChild(ChildVicinity vicinity) {
+    final RenderBox? child = _keepAliveBucket[vicinity];
+    if (child != null && !_children.containsKey(vicinity)) {
+      _moveChild(child, from: vicinity, to: vicinity);
+    }
+  }
+
   void _insertChild(RenderBox child, ChildVicinity slot) {
     assert(_debugTrackOrphans(newOrphan: _children[slot]));
     assert(!_keepAliveBucket.containsValue(child));
@@ -1689,56 +1711,27 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
 
   void _moveChild(RenderBox child, {required ChildVicinity from, required ChildVicinity to}) {
     final TwoDimensionalViewportParentData childParentData = parentDataOf(child);
-    if (!childParentData.keptAlive) {
-      if (_children[from] == child) {
-        _children.remove(from);
-      }
-      assert(_debugTrackOrphans(newOrphan: _children[to], noLongerOrphan: child));
-      _children[to] = child;
-      return;
+    if (childParentData.keptAlive) {
+      assert(_keepAliveBucket[from] == child);
+      _keepAliveBucket.remove(from);
+      childParentData._keptAlive = false;
+    } else if (_children[from] == child) {
+      _children.remove(from);
     }
-    // If the child in the bucket is not current child, that means someone has
-    // already moved and replaced current child, and we cannot remove this
-    // child.
-    if (_keepAliveBucket[childParentData.vicinity] == child) {
-      _keepAliveBucket.remove(childParentData.vicinity);
-    }
-    assert(() {
-      _debugDanglingKeepAlives.remove(child);
-      return true;
-    }());
-    // If there is an existing child in the new slot, that mean that child
-    // will be moved to other index. In other cases, the existing child should
-    // have been removed by _removeChild. Thus, it is ok to overwrite it.
-    assert(() {
-      if (_keepAliveBucket.containsKey(childParentData.vicinity)) {
-        _debugDanglingKeepAlives.add(_keepAliveBucket[childParentData.vicinity]!);
-      }
-      return true;
-    }());
-    _keepAliveBucket[childParentData.vicinity] = child;
+    assert(_debugTrackOrphans(newOrphan: _children[to], noLongerOrphan: child));
+    _children[to] = child;
   }
 
   void _removeChild(RenderBox child, ChildVicinity slot) {
     final TwoDimensionalViewportParentData childParentData = parentDataOf(child);
-    if (!childParentData.keptAlive) {
-      if (_children[slot] == child) {
-        _children.remove(slot);
-      }
-      assert(_debugTrackOrphans(noLongerOrphan: child));
-      if (_keepAliveBucket[childParentData.vicinity] == child) {
-        _keepAliveBucket.remove(childParentData.vicinity);
-      }
-      assert(_keepAliveBucket[childParentData.vicinity] != child);
-      dropChild(child);
-      return;
+    if (childParentData.keptAlive) {
+      assert(_keepAliveBucket[slot] == child);
+      _keepAliveBucket.remove(slot);
+      childParentData._keptAlive = false;
+    } else if (_children[slot] == child) {
+      _children.remove(slot);
     }
-    assert(_keepAliveBucket[childParentData.vicinity] == child);
-    assert(() {
-      _debugDanglingKeepAlives.remove(child);
-      return true;
-    }());
-    _keepAliveBucket.remove(childParentData.vicinity);
+    assert(_debugTrackOrphans(noLongerOrphan: child));
     dropChild(child);
   }
 
@@ -1860,7 +1853,7 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
 /// delegate lets these objects create, reuse and remove children.
 abstract class TwoDimensionalChildManager {
   void _startLayout();
-  void _buildChild(ChildVicinity vicinity);
+  bool _buildChild(ChildVicinity vicinity);
   void _reuseChild(ChildVicinity vicinity);
   void _endLayout();
 }

@@ -292,11 +292,15 @@ void main() {
         final verticalController = ScrollController();
         addTearDown(verticalController.dispose);
         final checkBoxKey = UniqueKey();
+        var buildFirstCell = true;
         final builderDelegate = TwoDimensionalChildBuilderDelegate(
           maxXIndex: 5,
           maxYIndex: 5,
           addRepaintBoundaries: false,
           builder: (BuildContext context, ChildVicinity vicinity) {
+            if (vicinity == firstCell && !buildFirstCell) {
+              return null;
+            }
             // The delegate will add a KeepAlive ParentDataWidget, this add an
             // additional ParentDataWidget.
             return TestParentDataWidget(
@@ -359,6 +363,8 @@ void main() {
         // Check parent data from both ParentDataWidgets
         expect(parentData.testValue, 20);
         expect(parentData.keepAlive, isTrue);
+        expect(parentData.keptAlive, isFalse);
+        final RenderBox firstCellRenderBox = viewport.testGetChildFor(firstCell)!;
 
         // Scroll away again, checkbox should be kept alive now.
         verticalController.jumpTo(verticalController.position.maxScrollExtent);
@@ -367,13 +373,22 @@ void main() {
         expect(find.byKey(checkBoxKey), findsOneWidget);
         expect(tester.state<KeepAliveCheckBoxState>(find.byKey(checkBoxKey)).checkValue, isTrue);
         expect(tester.state<KeepAliveCheckBoxState>(find.byKey(checkBoxKey)).wantKeepAlive, isTrue);
-        viewport = getViewport(tester, checkBoxKey) as RenderSimpleBuilderTableViewport;
-        parentData = viewport.parentDataOf(viewport.testGetChildFor(firstCell)!);
+        expect(viewport.testGetChildFor(firstCell), isNull);
+        parentData = viewport.parentDataOf(firstCellRenderBox);
         // Check parent data from both ParentDataWidgets
         expect(parentData.testValue, 20);
         expect(parentData.keepAlive, isTrue);
+        expect(parentData.keptAlive, isTrue);
 
-        // Bring back into view, still checked, after being kept alive.
+        // Another offscreen layout must retain the element in the bucket.
+        verticalController.jumpTo(500.0);
+        await tester.pump();
+        expect(find.byKey(checkBoxKey), findsOneWidget);
+        expect(parentData.keptAlive, isTrue);
+
+        // A rebuild of the delegate must restore the kept-alive child even
+        // though its widget's slot does not change.
+        builderDelegate.maxXIndex = 6;
         verticalController.jumpTo(0.0);
         await tester.pump();
         expect(verticalController.position.pixels, 0.0);
@@ -385,6 +400,109 @@ void main() {
         // Check parent data from both ParentDataWidgets
         expect(parentData.testValue, 20);
         expect(parentData.keepAlive, isTrue);
+        expect(parentData.keptAlive, isFalse);
+        expect(viewport.testGetChildFor(firstCell), same(firstCellRenderBox));
+
+        // A previously parked child should not be revived once the delegate
+        // stops returning a widget for its slot.
+        verticalController.jumpTo(verticalController.position.maxScrollExtent);
+        await tester.pump();
+        buildFirstCell = false;
+        builderDelegate.maxXIndex = 7;
+        verticalController.jumpTo(0.0);
+        await tester.pump();
+        expect(find.byKey(checkBoxKey), findsNothing);
+        expect(viewport.testGetChildFor(firstCell), isNull);
+        expect(firstCellRenderBox.attached, isFalse);
+      });
+
+      testWidgets('a parked keep-alive child detaches with its viewport', (
+        WidgetTester tester,
+      ) async {
+        const firstCell = ChildVicinity(xIndex: 0, yIndex: 0);
+        final verticalController = ScrollController();
+        addTearDown(verticalController.dispose);
+        final checkBoxKey = UniqueKey();
+        final delegate = TwoDimensionalChildBuilderDelegate(
+          maxXIndex: 0,
+          maxYIndex: 5,
+          builder: (BuildContext context, ChildVicinity vicinity) {
+            return vicinity == firstCell
+                ? KeepAliveCheckBox(key: checkBoxKey)
+                : const SizedBox.shrink();
+          },
+        );
+        addTearDown(delegate.dispose);
+        final Finder checkBox = find.byKey(checkBoxKey);
+
+        await tester.pumpWidget(
+          simpleBuilderTest(
+            delegate: delegate,
+            verticalDetails: ScrollableDetails.vertical(controller: verticalController),
+          ),
+        );
+        final viewport = getViewport(tester, checkBoxKey) as RenderSimpleBuilderTableViewport;
+        final RenderBox firstCellRenderBox = viewport.testGetChildFor(firstCell)!;
+        await tester.tap(checkBox);
+        await tester.pumpAndSettle();
+        verticalController.jumpTo(verticalController.position.maxScrollExtent);
+        await tester.pump();
+        expect(tester.state<KeepAliveCheckBoxState>(checkBox).checkValue, isTrue);
+        expect(firstCellRenderBox.attached, isTrue);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        expect(tester.takeException(), isNull);
+        expect(firstCellRenderBox.attached, isFalse);
+      });
+
+      testWidgets('a parked keyed child can move into a different slot', (
+        WidgetTester tester,
+      ) async {
+        const oldSlot = ChildVicinity(xIndex: 0, yIndex: 0);
+        const newSlot = ChildVicinity(xIndex: 0, yIndex: 3);
+        final verticalController = ScrollController();
+        addTearDown(verticalController.dispose);
+        final cellKey = UniqueKey();
+        final checkBoxKey = UniqueKey();
+        final Finder checkBox = find.byKey(checkBoxKey);
+
+        Widget buildViewport(ChildVicinity position) {
+          final delegate = TwoDimensionalChildBuilderDelegate(
+            maxXIndex: 0,
+            maxYIndex: 5,
+            addAutomaticKeepAlives: false,
+            addRepaintBoundaries: false,
+            builder: (BuildContext context, ChildVicinity vicinity) {
+              return vicinity == position
+                  ? AutomaticKeepAlive(
+                      key: cellKey,
+                      child: KeepAliveCheckBox(key: checkBoxKey),
+                    )
+                  : const SizedBox.shrink();
+            },
+          );
+          addTearDown(delegate.dispose);
+          return simpleBuilderTest(
+            delegate: delegate,
+            verticalDetails: ScrollableDetails.vertical(controller: verticalController),
+          );
+        }
+
+        await tester.pumpWidget(buildViewport(oldSlot));
+        final viewport = getViewport(tester, checkBoxKey) as RenderSimpleBuilderTableViewport;
+        final RenderBox renderBox = viewport.testGetChildFor(oldSlot)!;
+        await tester.tap(checkBox);
+        await tester.pumpAndSettle();
+        verticalController.jumpTo(verticalController.position.maxScrollExtent);
+        await tester.pump();
+        expect(viewport.parentDataOf(renderBox).keptAlive, isTrue);
+
+        await tester.pumpWidget(buildViewport(newSlot));
+
+        expect(tester.state<KeepAliveCheckBoxState>(checkBox).checkValue, isTrue);
+        expect(viewport.testGetChildFor(newSlot), same(renderBox));
+        expect(viewport.parentDataOf(renderBox).keptAlive, isFalse);
       });
 
       testWidgets('builder delegate will not add automatic keep alives', (
