@@ -1740,11 +1740,20 @@ flutter_tool_facsimile(
 # (android_host_build_tools): a task runs on a builder whose dependencies
 # name both (.ci.yaml: `android_sdk`, `open_jdk`), and some tasks exist to
 # try the JDK their builder brings.
+#
+# The Android apps of dev/integration_tests that some tasks copy and add a
+# Flutter module to are here as files, not as links (`writable`): the
+# tasks' copy does not follow links (devicelab's recursiveCopy), and of a
+# tree of runfiles links it would copy the directories alone.
 flutter_tool_facsimile(
     name = "devicelab_android_facsimile",
     cache = _ANDROID_TOOL_CACHE,
     cache_files = _ANDROID_TOOL_CACHE_FILES,
-    data = _SDK_PACKAGES + _TOOL_DATA,
+    data = _SDK_PACKAGES + _TOOL_DATA + [
+        "//dev/integration_tests/module_host_with_custom_build_v2_embedding:project",
+        "//dev/integration_tests/pure_android_host_apps:android_custom_host_app",
+        "//dev/integration_tests/pure_android_host_apps:android_host_app_v2_embedding",
+    ],
     pub_cache = ":workspace_pub_cache",
     runtime_package_config = ":android_shard_runtime_package_config",
     sdk_files = _TOOL_SDK_FILES,
@@ -1753,5 +1762,9 @@ flutter_tool_facsimile(
     tools = [":android_host_build_tools"],
     visibility = ["//dev/devicelab:__pkg__"],
     # pub touches the workspace's lock when it resolves a member.
-    writable = ["pubspec.lock"],
+    writable = [
+        "dev/integration_tests/module_host_with_custom_build_v2_embedding",
+        "dev/integration_tests/pure_android_host_apps",
+        "pubspec.lock",
+    ],
 )

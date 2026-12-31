@@ -1038,9 +1038,21 @@ adb server, which listens on the machine's port while the test runs and
 ends with it; a task on its builder has the machine to itself, and so
 here.
 
-Three tasks are declared: gradle_plugin_bundle_test,
-gradle_plugin_fat_apk_test and gradle_plugin_light_apk_test. CI does not
-run them this way: the recipe runs the runner in the checkout, as before.
+The seventeen tasks that Linux builders run in presubmit, that build with
+Gradle and need no device, are declared (dev/devicelab's BUILD.bazel).
+Each takes the JDK its builder brings: the ordinary one, or for the three
+tasks named for a version that one
+(android_java17_build_android_host_app_with_module_aar builds with a
+Gradle that newer JDKs do not run). Four tasks copy an Android app of
+dev/integration_tests and add a Flutter module to it; those apps are the
+facsimile's files and are laid there as files, not as links, because the
+tasks' copy does not follow links (devicelab's recursiveCopy).
+engine_dependency_proxy_test reads the Maven repository the Gradle plugin
+takes the engine from, and expects the storage's: it is a test of the
+prebuilt engine alone.
+
+CI does not run the tasks this way: the recipe runs the runner in the
+checkout, as before.
 The runner's results file (`--results-file`, which the recipe passes) is
 not written by such a test: the runner asks git for the commit it records
 in it, and the facsimile is no git repository.

@@ -64,14 +64,33 @@ dart_package_tests(
 #
 #   bazel test --config=prebuilt_engine //dev/devicelab:gradle_plugin_light_apk_test \
 #       --test_env=JAVA_HOME --test_env=ANDROID_HOME
+#
+# The JDK is the one the task's builder brings (.ci.yaml: `open_jdk`): for
+# the tasks named for a version, that one --
+# android_java17_build_android_host_app_with_module_aar builds with a
+# Gradle that newer JDKs do not run.
 [
     devicelab_task(
         name = task,
         facsimile = "//packages/flutter_tools:devicelab_android_facsimile",
     )
     for task in [
+        "android_java11_dependency_smoke_tests",
+        "android_java17_build_android_host_app_with_module_aar",
+        "android_java17_dependency_smoke_tests",
+        "android_release_builds_exclude_dev_dependencies_test",
+        "build_aar_module_test",
+        "build_android_host_app_with_module_aar",
+        "engine_dependency_proxy_test",
+        "gradle_desugar_classes_test",
+        "gradle_java8_compile_test",
         "gradle_plugin_bundle_test",
         "gradle_plugin_fat_apk_test",
         "gradle_plugin_light_apk_test",
+        "module_custom_host_app_name_test",
+        "module_host_with_custom_build_test",
+        "plugin_dependencies_test",
+        "plugin_test_android_standard",
+        "plugin_test_android_variants",
     ]
 ]
