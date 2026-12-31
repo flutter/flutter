@@ -102,14 +102,16 @@ abstract final class SystemChannels {
   /// The following outgoing methods are defined for this channel (invoked using
   /// [OptionalMethodChannel.invokeMethod]):
   ///
-  ///  * `Clipboard.setData`: Places the data from the `text` entry of the
-  ///    argument, which must be a [Map], onto the system clipboard. See
-  ///    [Clipboard.setData].
+  ///  * `Clipboard.setData`: Places the data from the `text` and/or `data`
+  ///    entries of the argument, which must be a [Map], onto the system
+  ///    clipboard. See [Clipboard.setData].
   ///
   ///  * `Clipboard.getData`: Returns the data that has the format specified in
-  ///    the argument, a [String], from the system clipboard. The only format
-  ///    currently supported is `text/plain` ([Clipboard.kTextPlain]). The
-  ///    result is a [Map] with a single key, `text`. See [Clipboard.getData].
+  ///    the argument, a [String], from the system clipboard. Supported formats
+  ///    include `text/plain` ([Clipboard.kTextPlain]), `image/png`
+  ///    ([Clipboard.kImagePng]), and other platform-supported MIME types. The
+  ///    result is a [Map] with `text`, `data`, and/or `format` keys. See
+  ///    [Clipboard.getData].
   ///
   ///  * `HapticFeedback.vibrate`: Triggers a system-default haptic response.
   ///    See [HapticFeedback.vibrate].

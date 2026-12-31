@@ -244,6 +244,7 @@ executable("flutter_windows_unittests") {
     "keyboard_key_handler_unittests.cc",
     "keyboard_unittests.cc",
     "keyboard_utils_unittests.cc",
+    "platform_handler_clipboard_unittests.cc",
     "platform_handler_unittests.cc",
     "sequential_id_generator_unittests.cc",
     "settings_plugin_unittests.cc",

@@ -7,10 +7,14 @@
 
 #include <Windows.h>
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <variant>
+#include <vector>
 
 #include "flutter/fml/macros.h"
 #include "flutter/shell/platform/common/client_wrapper/include/flutter/binary_messenger.h"
@@ -61,15 +65,34 @@ class PlatformHandler {
       std::unique_ptr<MethodResult<rapidjson::Document>> result,
       std::string_view key);
 
+  // Gets binary data for |format| from the clipboard and provides it to
+  // |result| as a dictionary with "data" and "format".
+  virtual void GetClipboardBytes(
+      std::unique_ptr<MethodResult<rapidjson::Document>> result,
+      std::string_view format);
+
   // Provides a boolean to |result| as the value in a dictionary at key
   // "value" representing whether or not the clipboard has a non-empty string.
   virtual void GetHasStrings(
       std::unique_ptr<MethodResult<rapidjson::Document>> result);
 
+  // Provides a boolean to |result| as the value in a dictionary at key
+  // "value" representing whether or not the clipboard has data for |format|.
+  virtual void GetHasClipboardData(
+      std::unique_ptr<MethodResult<rapidjson::Document>> result,
+      std::string_view format);
+
   // Sets the clipboard's plain text to |text|, and reports the result (either
   // an error, or null for success) to |result|.
   virtual void SetPlainText(
       std::string_view text,
+      std::unique_ptr<MethodResult<rapidjson::Document>> result);
+
+  // Sets the clipboard's binary data for |format| to |bytes|, and reports the
+  // result to |result|.
+  virtual void SetClipboardBytes(
+      std::string_view format,
+      const std::vector<uint8_t>& bytes,
       std::unique_ptr<MethodResult<rapidjson::Document>> result);
 
   virtual void SystemSoundPlay(
@@ -162,7 +185,35 @@ class ScopedClipboardInterface {
   //
   // Open(...) must have succeeded to call this method.
   virtual int SetString(const std::wstring string) = 0;
+
+  // Returns true if there is data for |format| available on the clipboard.
+  virtual bool HasFormat(std::string_view format) = 0;
+
+  // Returns binary data for |format| from the clipboard, or an error code on
+  // failure.
+  //
+  // Open(...) must have succeeded to call this method.
+  virtual std::variant<std::vector<uint8_t>, int> GetBytes(
+      std::string_view format) = 0;
+
+  // Sets the binary content of the clipboard for |format|, returning the error
+  // code on failure and 0 otherwise.
+  //
+  // Open(...) must have succeeded to call this method.
+  virtual int SetBytes(std::string_view format,
+                       const std::vector<uint8_t>& bytes) = 0;
 };
+
+// Synthesizes a BMP file payload by prepending a BITMAPFILEHEADER to raw
+// CF_DIB / CF_DIBV5 |dib_data| (unless |dib_data| already begins with a "BM"
+// file header or is smaller than BITMAPINFOHEADER, in which case the input
+// bytes are returned unchanged).
+std::vector<uint8_t> ConvertDibToBmp(const uint8_t* dib_data, size_t dib_size);
+
+// Strips a leading 14-byte BITMAPFILEHEADER ("BM") from |bmp_bytes| when
+// preparing data for CF_DIB / CF_DIBV5, returning the DIB payload bytes.
+std::vector<uint8_t> StripBmpHeaderForDib(
+    const std::vector<uint8_t>& bmp_bytes);
 
 }  // namespace flutter
 

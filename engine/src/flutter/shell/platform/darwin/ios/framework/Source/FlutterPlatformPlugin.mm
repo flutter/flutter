@@ -22,6 +22,40 @@ FLUTTER_ASSERT_ARC
 namespace {
 
 constexpr char kTextPlainFormat[] = "text/plain";
+
+static NSString* PasteboardTypeForMIMEType(NSString* format) {
+  if (!format || [format isEqualToString:@(kTextPlainFormat)]) {
+    return @"public.utf8-plain-text";
+  }
+  if ([format isEqualToString:@"image/png"]) {
+    return @"public.png";
+  }
+  if ([format isEqualToString:@"image/jpeg"] || [format isEqualToString:@"image/jpg"]) {
+    return @"public.jpeg";
+  }
+  if ([format isEqualToString:@"image/gif"]) {
+    return @"com.compuserve.gif";
+  }
+  if ([format isEqualToString:@"image/bmp"]) {
+    return @"com.microsoft.bmp";
+  }
+  if ([format isEqualToString:@"image/tiff"]) {
+    return @"public.tiff";
+  }
+  if ([format isEqualToString:@"image/webp"]) {
+    return @"org.webmproject.webp";
+  }
+  if ([format isEqualToString:@"application/pdf"] || [format isEqualToString:@"image/pdf"]) {
+    return @"com.adobe.pdf";
+  }
+  if ([format isEqualToString:@"text/html"]) {
+    return @"public.html";
+  }
+  if ([format isEqualToString:@"text/rtf"] || [format isEqualToString:@"application/rtf"]) {
+    return @"public.rtf";
+  }
+  return format;
+}
 // Some of the official iOS system sounds. A full list can be found in many places online, such as:
 // https://github.com/p-x9/swift-system-sound/blob/cb4327b223d55d01e9156539c8442db16f4b1f85/SystemSoundTable.md
 const UInt32 kKeyPressClickSoundId = 1306;
@@ -147,7 +181,7 @@ static void SetStatusBarStyleForSharedApplication(UIStatusBarStyle style) {
     [self setClipboardData:args];
     result(nil);
   } else if ([method isEqualToString:@"Clipboard.hasStrings"]) {
-    result([self clipboardHasStrings]);
+    result([self clipboardHasStrings:args]);
   } else if ([method isEqualToString:@"LiveText.isLiveTextInputAvailable"]) {
     result(@([self isLiveTextInputAvailable]));
   } else if ([method isEqualToString:@"SearchWeb.invoke"]) {
@@ -416,19 +450,84 @@ static void SetStatusBarStyleForSharedApplication(UIStatusBarStyle style) {
   }
 }
 
-- (NSDictionary*)getClipboardData:(NSString*)format {
+- (NSDictionary*)getClipboardData:(id)formatArg {
   UIPasteboard* pasteboard = [UIPasteboard generalPasteboard];
-  if (!format || [format isEqualToString:@(kTextPlainFormat)]) {
+  NSString* format = @(kTextPlainFormat);
+  if ([formatArg isKindOfClass:[NSString class]] && [(NSString*)formatArg length] > 0) {
+    format = (NSString*)formatArg;
+  } else if ([formatArg isKindOfClass:[NSDictionary class]]) {
+    id dictFormat = ((NSDictionary*)formatArg)[@"format"];
+    if ([dictFormat isKindOfClass:[NSString class]] && [(NSString*)dictFormat length] > 0) {
+      format = (NSString*)dictFormat;
+    }
+  }
+  if ([format isEqualToString:@(kTextPlainFormat)]) {
     NSString* stringInPasteboard = pasteboard.string;
     // The pasteboard may contain an item but it may not be a string (an image for instance).
     return stringInPasteboard == nil ? nil : @{@"text" : stringInPasteboard};
   }
-  return nil;
+  NSString* pasteboardType = PasteboardTypeForMIMEType(format);
+  NSData* dataInPasteboard = [pasteboard dataForPasteboardType:pasteboardType];
+  if (dataInPasteboard == nil && [format isEqualToString:@"image/png"] && pasteboard.hasImages) {
+    UIImage* image = pasteboard.image;
+    if (image != nil) {
+      dataInPasteboard = UIImagePNGRepresentation(image);
+    }
+  } else if (dataInPasteboard == nil &&
+             ([format isEqualToString:@"image/jpeg"] || [format isEqualToString:@"image/jpg"]) &&
+             pasteboard.hasImages) {
+    UIImage* image = pasteboard.image;
+    if (image != nil) {
+      dataInPasteboard = UIImageJPEGRepresentation(image, 1.0);
+    }
+  }
+  if (dataInPasteboard == nil) {
+    return nil;
+  }
+  return @{@"data" : [dataInPasteboard base64EncodedStringWithOptions:0]};
 }
 
 - (void)setClipboardData:(NSDictionary*)data {
+  if (![data isKindOfClass:[NSDictionary class]]) {
+    return;
+  }
   UIPasteboard* pasteboard = [UIPasteboard generalPasteboard];
   id copyText = data[@"text"];
+  id rawData = data[@"data"];
+  NSString* format = data[@"format"];
+  if (![format isKindOfClass:[NSString class]] || format.length == 0) {
+    format = @(kTextPlainFormat);
+  }
+  if (rawData && ![rawData isEqual:[NSNull null]]) {
+    NSData* bytesData = nil;
+    if ([rawData isKindOfClass:[FlutterStandardTypedData class]]) {
+      bytesData = ((FlutterStandardTypedData*)rawData).data;
+    } else if ([rawData isKindOfClass:[NSData class]]) {
+      bytesData = (NSData*)rawData;
+    } else if ([rawData isKindOfClass:[NSString class]]) {
+      bytesData = [[NSData alloc] initWithBase64EncodedString:(NSString*)rawData options:0];
+    } else if ([rawData isKindOfClass:[NSArray class]]) {
+      NSArray* byteList = (NSArray*)rawData;
+      NSMutableData* mutableData = [NSMutableData dataWithCapacity:byteList.count];
+      for (id item in byteList) {
+        if ([item isKindOfClass:[NSNumber class]]) {
+          uint8_t byte = [((NSNumber*)item) unsignedCharValue];
+          [mutableData appendBytes:&byte length:1];
+        }
+      }
+      bytesData = mutableData;
+    }
+    if (bytesData != nil) {
+      NSString* pasteboardType = PasteboardTypeForMIMEType(format);
+      NSMutableDictionary<NSString*, id>* item = [NSMutableDictionary dictionary];
+      item[pasteboardType] = bytesData;
+      if ([copyText isKindOfClass:[NSString class]]) {
+        item[@"public.utf8-plain-text"] = copyText;
+      }
+      pasteboard.items = @[ item ];
+      return;
+    }
+  }
   if ([copyText isKindOfClass:[NSString class]]) {
     pasteboard.string = copyText;
   } else {
@@ -437,7 +536,34 @@ static void SetStatusBarStyleForSharedApplication(UIStatusBarStyle style) {
 }
 
 - (NSDictionary*)clipboardHasStrings {
-  return @{@"value" : @([UIPasteboard generalPasteboard].hasStrings)};
+  return [self clipboardHasStrings:nil];
+}
+
+- (NSDictionary*)clipboardHasStrings:(id)args {
+  UIPasteboard* pasteboard = [UIPasteboard generalPasteboard];
+  NSString* format = @(kTextPlainFormat);
+  if ([args isKindOfClass:[NSString class]] && [(NSString*)args length] > 0) {
+    format = (NSString*)args;
+  } else if ([args isKindOfClass:[NSDictionary class]]) {
+    id dictFormat = ((NSDictionary*)args)[@"format"];
+    if ([dictFormat isKindOfClass:[NSString class]] && [(NSString*)dictFormat length] > 0) {
+      format = (NSString*)dictFormat;
+    }
+  }
+  if ([format isEqualToString:@(kTextPlainFormat)]) {
+    return @{@"value" : @(pasteboard.hasStrings)};
+  }
+  NSString* pasteboardType = PasteboardTypeForMIMEType(format);
+  BOOL hasData = [pasteboard containsPasteboardTypes:@[ pasteboardType ]];
+  if (!hasData &&
+      ([format isEqualToString:@"image/png"] || [format isEqualToString:@"image/jpeg"] ||
+       [format isEqualToString:@"image/jpg"])) {
+    hasData = pasteboard.hasImages;
+  }
+  if (!hasData) {
+    hasData = [pasteboard dataForPasteboardType:pasteboardType].length > 0;
+  }
+  return @{@"value" : @(hasData)};
 }
 
 - (BOOL)isLiveTextInputAvailable {

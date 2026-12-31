@@ -2,6 +2,10 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:meta/meta.dart';
 import 'package:ui/ui.dart' as ui;
 
@@ -17,59 +21,89 @@ class ClipboardMessageHandler {
   /// Helper to handle clipboard functionality.
   ClipboardStrategy _clipboardStrategy = ClipboardStrategy();
 
-  /// Handles the platform message which copies the given text to the clipboard.
-  void setDataMethodCall(ui.PlatformMessageResponseCallback? callback, String? text) {
-    const MethodCodec codec = JSONMethodCodec();
-    _clipboardStrategy
-        .setData(text)
-        .then((_) => callback!(codec.encodeSuccessEnvelope(null)))
-        .catchError((Object error) {
-          final String message = (error is StateError)
-              ? error.message
-              : 'Clipboard.setData failed.';
-          callback!(codec.encodeErrorEnvelope(code: 'copy_fail', message: message));
-        });
+  /// Handles the platform message which copies the given text or data to the
+  /// clipboard.
+  void setDataMethodCall(
+    ui.PlatformMessageResponseCallback? callback,
+    String? text, {
+    Uint8List? data,
+    String? format,
+  }) {
+    unawaited(_setDataAsync(callback, text, data: data, format: format));
   }
 
-  /// Handles the platform message which pastes text data from the clipboard.
-  void getDataMethodCall(ui.PlatformMessageResponseCallback? callback, String? format) {
+  Future<void> _setDataAsync(
+    ui.PlatformMessageResponseCallback? callback,
+    String? text, {
+    Uint8List? data,
+    String? format,
+  }) async {
     const MethodCodec codec = JSONMethodCodec();
-
-    if (format != null && format != kTextPlainFormat) {
+    try {
+      await _clipboardStrategy.setData(text, data: data, format: format ?? kTextPlainFormat);
       callback!(codec.encodeSuccessEnvelope(null));
-      return;
+    } on Object catch (error) {
+      final String message = (error is StateError) ? error.message : 'Clipboard.setData failed.';
+      callback!(codec.encodeErrorEnvelope(code: 'copy_fail', message: message));
     }
+  }
 
-    _clipboardStrategy
-        .getData()
-        .then((String data) {
-          final map = <String, Object?>{'text': data};
-          callback!(codec.encodeSuccessEnvelope(map));
-        })
-        .catchError((Object error) {
-          final String message = (error is StateError)
-              ? error.message
-              : 'Clipboard.getData failed.';
-          callback!(codec.encodeErrorEnvelope(code: 'paste_fail', message: message));
-        });
+  /// Handles the platform message which pastes data from the clipboard.
+  void getDataMethodCall(ui.PlatformMessageResponseCallback? callback, String? format) {
+    unawaited(_getDataAsync(callback, format));
+  }
+
+  Future<void> _getDataAsync(ui.PlatformMessageResponseCallback? callback, String? format) async {
+    const MethodCodec codec = JSONMethodCodec();
+    final String targetFormat = format ?? kTextPlainFormat;
+    try {
+      if (targetFormat != kTextPlainFormat) {
+        final Uint8List? bytes = await _clipboardStrategy.getBytes(targetFormat);
+        if (bytes == null) {
+          callback!(codec.encodeSuccessEnvelope(null));
+          return;
+        }
+        final String? decodedText = targetFormat.startsWith('text/')
+            ? utf8.decode(bytes, allowMalformed: true)
+            : null;
+        callback!(
+          codec.encodeSuccessEnvelope(<String, Object?>{
+            if (decodedText != null) 'text': decodedText,
+            'data': bytes,
+            'format': targetFormat,
+          }),
+        );
+        return;
+      }
+      final String data = await _clipboardStrategy.getData();
+      callback!(codec.encodeSuccessEnvelope(<String, Object?>{'text': data}));
+    } on Object catch (error) {
+      final String message = (error is StateError) ? error.message : 'Clipboard.getData failed.';
+      callback!(codec.encodeErrorEnvelope(code: 'paste_fail', message: message));
+    }
   }
 
   /// Handles the platform message which asks if the clipboard contains
-  /// pasteable strings.
-  void hasStringsMethodCall(ui.PlatformMessageResponseCallback? callback) {
+  /// pasteable strings or data in the requested [format].
+  void hasStringsMethodCall(ui.PlatformMessageResponseCallback? callback, [String? format]) {
+    unawaited(_hasStringsAsync(callback, format));
+  }
+
+  Future<void> _hasStringsAsync(
+    ui.PlatformMessageResponseCallback? callback,
+    String? format,
+  ) async {
     const MethodCodec codec = JSONMethodCodec();
-    _clipboardStrategy
-        .getData()
-        .then((String data) {
-          final map = <String, Object?>{'value': data.isNotEmpty};
-          callback!(codec.encodeSuccessEnvelope(map));
-        })
-        .catchError((Object error) {
-          final String message = (error is StateError)
-              ? error.message
-              : 'Clipboard.hasStrings failed.';
-          callback!(codec.encodeErrorEnvelope(code: 'has_strings_fail', message: message));
-        });
+    final String targetFormat = format ?? kTextPlainFormat;
+    try {
+      final bool hasValue = (targetFormat != kTextPlainFormat)
+          ? await _clipboardStrategy.hasData(targetFormat)
+          : (await _clipboardStrategy.getData()).isNotEmpty;
+      callback!(codec.encodeSuccessEnvelope(<String, Object?>{'value': hasValue}));
+    } on Object catch (error) {
+      final String message = (error is StateError) ? error.message : 'Clipboard.hasStrings failed.';
+      callback!(codec.encodeErrorEnvelope(code: 'has_strings_fail', message: message));
+    }
   }
 
   /// Overrides the default clipboard strategy.
@@ -98,13 +132,54 @@ class ClipboardStrategy {
     return clipboard;
   }
 
-  /// Places the text onto the browser clipboard.
-  Future<void> setData(String? text) async {
-    await _clipboard.writeText(text!);
+  /// Places the text or binary data onto the browser clipboard.
+  Future<void> setData(
+    String? text, {
+    Uint8List? data,
+    String format = ClipboardMessageHandler.kTextPlainFormat,
+  }) async {
+    final DomClipboard clipboard = _clipboard;
+    if (format == ClipboardMessageHandler.kTextPlainFormat && text != null) {
+      await clipboard.writeText(text);
+      return;
+    }
+    final Uint8List? payload = data ?? (text != null ? utf8.encode(text) : null);
+    if (payload == null) {
+      await clipboard.writeText(text!);
+      return;
+    }
+    final DomBlob blob = createDomBlobFromBytes(payload, format);
+    final DomClipboardItem item = createDomClipboardItem(<String, DomBlob>{format: blob});
+    await clipboard.write(<DomClipboardItem>[item]);
   }
 
   /// Returns text from the browser clipboard.
   Future<String> getData() async {
     return _clipboard.readText();
+  }
+
+  /// Returns binary data of the specified MIME [format] from the browser
+  /// clipboard, or `null` if the format is not present.
+  Future<Uint8List?> getBytes(String format) async {
+    final List<DomClipboardItem> items = await _clipboard.read();
+    for (final item in items) {
+      if (item.types.contains(format)) {
+        final DomBlob blob = await item.getType(format);
+        return blob.toUint8List();
+      }
+    }
+    return null;
+  }
+
+  /// Returns `true` if the browser clipboard contains data of the specified
+  /// MIME [format].
+  Future<bool> hasData(String format) async {
+    final List<DomClipboardItem> items = await _clipboard.read();
+    for (final item in items) {
+      if (item.types.contains(format)) {
+        return true;
+      }
+    }
+    return false;
   }
 }

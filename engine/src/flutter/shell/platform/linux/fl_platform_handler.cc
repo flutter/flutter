@@ -11,10 +11,59 @@
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_method_channel.h"
 
 static constexpr char kInProgressError[] = "In Progress";
-static constexpr char kUnknownClipboardFormatError[] =
-    "Unknown Clipboard Format";
 
 static constexpr char kTextPlainFormat[] = "text/plain";
+static constexpr char kImagePngFormat[] = "image/png";
+static constexpr char kFormatKey[] = "format";
+
+typedef struct {
+  gchar* format;
+  GBytes* bytes;
+  GdkPixbuf* pixbuf;
+} ClipboardBytesData;
+
+static void clipboard_bytes_data_free(ClipboardBytesData* data) {
+  if (data == nullptr) {
+    return;
+  }
+  g_free(data->format);
+  if (data->bytes != nullptr) {
+    g_bytes_unref(data->bytes);
+  }
+  if (data->pixbuf != nullptr) {
+    g_object_unref(data->pixbuf);
+  }
+  g_free(data);
+}
+
+static void clipboard_get_bytes_cb(GtkClipboard* clipboard,
+                                   GtkSelectionData* selection_data,
+                                   guint info,
+                                   gpointer user_data_or_owner) {
+  auto* data = static_cast<ClipboardBytesData*>(user_data_or_owner);
+  if (data == nullptr) {
+    return;
+  }
+  GdkAtom target = gtk_selection_data_get_target(selection_data);
+  if (data->bytes != nullptr && data->format != nullptr &&
+      target == gdk_atom_intern(data->format, FALSE)) {
+    gsize length = 0;
+    const auto* ptr =
+        static_cast<const guchar*>(g_bytes_get_data(data->bytes, &length));
+    gtk_selection_data_set(selection_data, target, 8, ptr,
+                           static_cast<gint>(length));
+    return;
+  }
+  if (data->pixbuf != nullptr) {
+    gtk_selection_data_set_pixbuf(selection_data, data->pixbuf);
+  }
+}
+
+static void clipboard_clear_bytes_cb(GtkClipboard* clipboard,
+                                     gpointer user_data_or_owner) {
+  clipboard_bytes_data_free(
+      static_cast<ClipboardBytesData*>(user_data_or_owner));
+}
 
 static constexpr char kSoundTypeAlert[] = "SystemSoundType.alert";
 static constexpr char kSoundTypeClick[] = "SystemSoundType.click";
@@ -42,6 +91,44 @@ static void clipboard_text_cb(GtkClipboard* clipboard,
   fl_platform_channel_respond_clipboard_get_data(method_call, text);
 }
 
+// Called when clipboard image received.
+static void clipboard_image_cb(GtkClipboard* clipboard,
+                               GdkPixbuf* pixbuf,
+                               gpointer user_data) {
+  g_autoptr(FlMethodCall) method_call = FL_METHOD_CALL(user_data);
+  if (pixbuf == nullptr) {
+    fl_platform_channel_respond_clipboard_get_bytes(method_call, nullptr, 0);
+    return;
+  }
+  g_autofree gchar* buffer = nullptr;
+  gsize buffer_size = 0;
+  g_autoptr(GError) error = nullptr;
+  if (gdk_pixbuf_save_to_buffer(pixbuf, &buffer, &buffer_size, "png", &error,
+                                nullptr)) {
+    fl_platform_channel_respond_clipboard_get_bytes(
+        method_call, reinterpret_cast<const uint8_t*>(buffer), buffer_size);
+  } else {
+    fl_platform_channel_respond_clipboard_get_bytes(method_call, nullptr, 0);
+  }
+}
+
+// Called when arbitrary clipboard selection data received.
+static void clipboard_contents_cb(GtkClipboard* clipboard,
+                                  GtkSelectionData* selection_data,
+                                  gpointer user_data) {
+  g_autoptr(FlMethodCall) method_call = FL_METHOD_CALL(user_data);
+  gint length = 0;
+  const guchar* data =
+      gtk_selection_data_get_data_with_length(selection_data, &length);
+  if (data != nullptr && length >= 0) {
+    fl_platform_channel_respond_clipboard_get_bytes(
+        method_call, static_cast<const uint8_t*>(data),
+        static_cast<size_t>(length));
+  } else {
+    fl_platform_channel_respond_clipboard_get_bytes(method_call, nullptr, 0);
+  }
+}
+
 // Called when clipboard text received during has_strings.
 static void clipboard_text_has_strings_cb(GtkClipboard* clipboard,
                                           const gchar* text,
@@ -62,20 +149,74 @@ static FlMethodResponse* clipboard_set_data(FlMethodCall* method_call,
   return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
 }
 
+// Called when Flutter wants to copy binary data to the clipboard.
+static FlMethodResponse* clipboard_set_bytes(FlMethodCall* method_call,
+                                             const uint8_t* data,
+                                             size_t data_length,
+                                             const gchar* format,
+                                             gpointer user_data) {
+  GtkClipboard* clipboard =
+      gtk_clipboard_get_default(gdk_display_get_default());
+  GdkPixbuf* pixbuf = nullptr;
+  if (g_str_has_prefix(format, "image/")) {
+    g_autoptr(GdkPixbufLoader) loader = gdk_pixbuf_loader_new();
+    gboolean wrote =
+        gdk_pixbuf_loader_write(loader, data, data_length, nullptr);
+    gboolean closed = gdk_pixbuf_loader_close(loader, nullptr);
+    if (wrote && closed) {
+      GdkPixbuf* loaded_pixbuf = gdk_pixbuf_loader_get_pixbuf(loader);
+      if (loaded_pixbuf != nullptr) {
+        pixbuf = GDK_PIXBUF(g_object_ref(loaded_pixbuf));
+      }
+    }
+  }
+
+  GtkTargetList* target_list = gtk_target_list_new(nullptr, 0);
+  gtk_target_list_add(target_list, gdk_atom_intern(format, FALSE), 0, 0);
+  if (pixbuf != nullptr) {
+    gtk_target_list_add_image_targets(target_list, 1, TRUE);
+  }
+  gint n_targets = 0;
+  GtkTargetEntry* targets =
+      gtk_target_table_new_from_list(target_list, &n_targets);
+  gtk_target_list_unref(target_list);
+
+  auto* cb_data = g_new0(ClipboardBytesData, 1);
+  cb_data->format = g_strdup(format);
+  cb_data->bytes = g_bytes_new(data, data_length);
+  cb_data->pixbuf = pixbuf;
+  if (!gtk_clipboard_set_with_data(clipboard, targets, n_targets,
+                                   clipboard_get_bytes_cb,
+                                   clipboard_clear_bytes_cb, cb_data)) {
+    clipboard_bytes_data_free(cb_data);
+  }
+  gtk_target_table_free(targets, n_targets);
+
+  return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+}
+
 // Called when Flutter wants to paste from the clipboard.
 static FlMethodResponse* clipboard_get_data(FlMethodCall* method_call,
                                             const gchar* format,
                                             gpointer user_data) {
-  if (strcmp(format, kTextPlainFormat) != 0) {
-    return FL_METHOD_RESPONSE(fl_method_error_response_new(
-        kUnknownClipboardFormatError, "GTK clipboard API only supports text",
-        nullptr));
-  }
-
   GtkClipboard* clipboard =
       gtk_clipboard_get_default(gdk_display_get_default());
-  gtk_clipboard_request_text(clipboard, clipboard_text_cb,
-                             g_object_ref(method_call));
+  if (strcmp(format, kTextPlainFormat) == 0) {
+    gtk_clipboard_request_text(clipboard, clipboard_text_cb,
+                               g_object_ref(method_call));
+    return nullptr;
+  }
+
+  if (strcmp(format, kImagePngFormat) == 0 &&
+      gtk_clipboard_wait_is_image_available(clipboard)) {
+    gtk_clipboard_request_image(clipboard, clipboard_image_cb,
+                                g_object_ref(method_call));
+    return nullptr;
+  }
+
+  gtk_clipboard_request_contents(clipboard, gdk_atom_intern(format, FALSE),
+                                 clipboard_contents_cb,
+                                 g_object_ref(method_call));
 
   // Will respond later.
   return nullptr;
@@ -85,12 +226,33 @@ static FlMethodResponse* clipboard_get_data(FlMethodCall* method_call,
 // be pasted, without actually accessing the clipboard content itself.
 static FlMethodResponse* clipboard_has_strings(FlMethodCall* method_call,
                                                gpointer user_data) {
+  const gchar* format = kTextPlainFormat;
+  FlValue* args = fl_method_call_get_args(method_call);
+  if (args != nullptr && fl_value_get_type(args) == FL_VALUE_TYPE_MAP) {
+    FlValue* format_value = fl_value_lookup_string(args, kFormatKey);
+    if (format_value != nullptr &&
+        fl_value_get_type(format_value) == FL_VALUE_TYPE_STRING) {
+      format = fl_value_get_string(format_value);
+    }
+  } else if (args != nullptr &&
+             fl_value_get_type(args) == FL_VALUE_TYPE_STRING) {
+    format = fl_value_get_string(args);
+  }
+
   GtkClipboard* clipboard =
       gtk_clipboard_get_default(gdk_display_get_default());
-  gtk_clipboard_request_text(clipboard, clipboard_text_has_strings_cb,
-                             g_object_ref(method_call));
+  if (strcmp(format, kTextPlainFormat) == 0) {
+    gtk_clipboard_request_text(clipboard, clipboard_text_has_strings_cb,
+                               g_object_ref(method_call));
+    return nullptr;
+  }
 
-  // Will respond later.
+  gboolean available = gtk_clipboard_wait_is_target_available(
+      clipboard, gdk_atom_intern(format, FALSE));
+  if (!available && strcmp(format, kImagePngFormat) == 0) {
+    available = gtk_clipboard_wait_is_image_available(clipboard);
+  }
+  fl_platform_channel_respond_clipboard_has_strings(method_call, available);
   return nullptr;
 }
 
@@ -249,6 +411,7 @@ static FlPlatformChannelVTable platform_channel_vtable = {
     .system_initialization_complete = system_initialization_complete,
     .system_sound_play = system_sound_play,
     .system_navigator_pop = system_navigator_pop,
+    .clipboard_set_bytes = clipboard_set_bytes,
 };
 
 FlPlatformHandler* fl_platform_handler_new(FlBinaryMessenger* messenger) {

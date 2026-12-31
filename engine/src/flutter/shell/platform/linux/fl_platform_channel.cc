@@ -4,7 +4,9 @@
 
 #include "flutter/shell/platform/linux/fl_platform_channel.h"
 
+#include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_json_method_codec.h"
 #include "flutter/shell/platform/linux/public/flutter_linux/fl_method_channel.h"
@@ -21,6 +23,9 @@ static constexpr char kInitializationCompleteMethod[] =
 static constexpr char kPlaySoundMethod[] = "SystemSound.play";
 static constexpr char kSystemNavigatorPopMethod[] = "SystemNavigator.pop";
 static constexpr char kTextKey[] = "text";
+static constexpr char kDataKey[] = "data";
+static constexpr char kFormatKey[] = "format";
+static constexpr char kDefaultBinaryFormat[] = "application/octet-stream";
 static constexpr char kValueKey[] = "value";
 
 static constexpr char kExitTypeKey[] = "type";
@@ -54,15 +59,54 @@ static FlMethodResponse* clipboard_set_data(FlPlatformChannel* self,
         kBadArgumentsError, "Argument map missing or malformed", nullptr));
   }
 
-  FlValue* text_value = fl_value_lookup_string(args, kTextKey);
-  if (text_value == nullptr ||
-      fl_value_get_type(text_value) != FL_VALUE_TYPE_STRING) {
-    return FL_METHOD_RESPONSE(fl_method_error_response_new(
-        kBadArgumentsError, "Missing clipboard text", nullptr));
-  }
-  const gchar* text = fl_value_get_string(text_value);
+  FlValue* data_value = fl_value_lookup_string(args, kDataKey);
+  if (data_value != nullptr &&
+      fl_value_get_type(data_value) != FL_VALUE_TYPE_NULL) {
+    FlValue* format_value = fl_value_lookup_string(args, kFormatKey);
+    const gchar* format =
+        (format_value != nullptr &&
+         fl_value_get_type(format_value) == FL_VALUE_TYPE_STRING)
+            ? fl_value_get_string(format_value)
+            : kDefaultBinaryFormat;
 
-  return self->vtable->clipboard_set_data(method_call, text, self->user_data);
+    if (fl_value_get_type(data_value) == FL_VALUE_TYPE_UINT8_LIST) {
+      if (self->vtable->clipboard_set_bytes != nullptr) {
+        return self->vtable->clipboard_set_bytes(
+            method_call, fl_value_get_uint8_list(data_value),
+            fl_value_get_length(data_value), format, self->user_data);
+      }
+      return self->vtable->clipboard_set_data(method_call, nullptr,
+                                              self->user_data);
+    } else if (fl_value_get_type(data_value) == FL_VALUE_TYPE_LIST) {
+      std::vector<uint8_t> bytes;
+      bytes.reserve(fl_value_get_length(data_value));
+      for (size_t i = 0; i < fl_value_get_length(data_value); i++) {
+        FlValue* elem = fl_value_get_list_value(data_value, i);
+        if (fl_value_get_type(elem) != FL_VALUE_TYPE_INT) {
+          return FL_METHOD_RESPONSE(fl_method_error_response_new(
+              kBadArgumentsError, "Clipboard data list must contain integers",
+              nullptr));
+        }
+        bytes.push_back(static_cast<uint8_t>(fl_value_get_int(elem) & 0xFF));
+      }
+      if (self->vtable->clipboard_set_bytes != nullptr) {
+        return self->vtable->clipboard_set_bytes(
+            method_call, bytes.data(), bytes.size(), format, self->user_data);
+      }
+      return self->vtable->clipboard_set_data(method_call, nullptr,
+                                              self->user_data);
+    }
+  }
+
+  FlValue* text_value = fl_value_lookup_string(args, kTextKey);
+  if (text_value != nullptr &&
+      fl_value_get_type(text_value) == FL_VALUE_TYPE_STRING) {
+    const gchar* text = fl_value_get_string(text_value);
+    return self->vtable->clipboard_set_data(method_call, text, self->user_data);
+  }
+
+  return FL_METHOD_RESPONSE(fl_method_error_response_new(
+      kBadArgumentsError, "Missing clipboard text or data", nullptr));
 }
 
 static FlMethodResponse* clipboard_get_data(FlPlatformChannel* self,
@@ -287,6 +331,26 @@ void fl_platform_channel_respond_clipboard_get_data(FlMethodCall* method_call,
   if (text != nullptr) {
     result = fl_value_new_map();
     fl_value_set_string_take(result, kTextKey, fl_value_new_string(text));
+  }
+
+  g_autoptr(FlMethodResponse) response =
+      FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+
+  g_autoptr(GError) error = nullptr;
+  if (!fl_method_call_respond(method_call, response, &error)) {
+    g_warning("Failed to send response to %s: %s", kGetClipboardDataMethod,
+              error->message);
+  }
+}
+
+void fl_platform_channel_respond_clipboard_get_bytes(FlMethodCall* method_call,
+                                                     const uint8_t* data,
+                                                     size_t data_length) {
+  g_autoptr(FlValue) result = nullptr;
+  if (data != nullptr) {
+    result = fl_value_new_map();
+    fl_value_set_string_take(result, kDataKey,
+                             fl_value_new_uint8_list(data, data_length));
   }
 
   g_autoptr(FlMethodResponse) response =

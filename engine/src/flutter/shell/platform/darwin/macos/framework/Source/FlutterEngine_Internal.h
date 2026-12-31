@@ -76,8 +76,12 @@ typedef NS_ENUM(NSInteger, FlutterAppExitResponse) {
  */
 @interface FlutterPasteboard : NSObject
 - (NSInteger)clearContents;
-- (NSString*)stringForType:(NSPasteboardType)dataType;
+- (NSInteger)declareTypes:(NSArray<NSPasteboardType>*)newTypes owner:(nullable id)newOwner;
+- (nullable NSString*)stringForType:(NSPasteboardType)dataType;
 - (BOOL)setString:(NSString*)string forType:(NSPasteboardType)dataType;
+- (nullable NSData*)dataForType:(NSPasteboardType)dataType;
+- (BOOL)setData:(NSData*)data forType:(NSPasteboardType)dataType;
+- (nullable NSPasteboardType)availableTypeFromArray:(NSArray<NSPasteboardType>*)types;
 @end
 
 @interface FlutterEngine ()
@@ -285,6 +289,11 @@ typedef NS_ENUM(NSInteger, FlutterAppExitResponse) {
  * usually indicates a hot restart (Shift-R in Flutter CLI.)
  */
 - (void)engineCallbackOnPreEngineRestart;
+
+/**
+ * Handles messages received from the Flutter engine on the platform channels.
+ */
+- (void)handleMethodCall:(FlutterMethodCall*)call result:(FlutterResult)result;
 @end
 
 NS_ASSUME_NONNULL_END

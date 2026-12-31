@@ -7,6 +7,7 @@ package io.flutter.plugin.platform;
 import static android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
 import static android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS;
 import static io.flutter.Build.API_LEVELS;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -50,6 +51,8 @@ import io.flutter.embedding.engine.systemchannels.PlatformChannel.Brightness;
 import io.flutter.embedding.engine.systemchannels.PlatformChannel.ClipboardContentFormat;
 import io.flutter.embedding.engine.systemchannels.PlatformChannel.SystemChromeStyle;
 import io.flutter.plugin.platform.PlatformPlugin.PlatformPluginDelegate;
+import java.io.ByteArrayInputStream;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.Test;
@@ -264,6 +267,89 @@ public class PlatformPluginTest {
     // Verify that the clipboard contents are never accessed.
     verify(clipboardManager, never()).getPrimaryClip();
     verify(clipboardManager, never()).getText();
+  }
+
+  @Test
+  public void platformPlugin_setAndGetClipboardBytesRoundTrip() {
+    View fakeDecorView = mock(View.class);
+    Window fakeWindow = mock(Window.class);
+    Activity mockActivity = mock(Activity.class);
+    when(fakeWindow.getDecorView()).thenReturn(fakeDecorView);
+    when(mockActivity.getWindow()).thenReturn(fakeWindow);
+    PlatformPlugin platformPlugin = new PlatformPlugin(mockActivity, mockPlatformChannel);
+    setUpForTextClipboardTests(mockActivity);
+
+    byte[] pngBytes = new byte[] {(byte) 137, 80, 78, 71, 13, 10, 26, 10};
+    assertFalse(platformPlugin.mPlatformMessageHandler.clipboardHasData("image/png"));
+    assertNull(platformPlugin.mPlatformMessageHandler.getClipboardBytes("image/png"));
+
+    platformPlugin.mPlatformMessageHandler.setClipboardBytes("image/png", pngBytes, null);
+    assertTrue(platformPlugin.mPlatformMessageHandler.clipboardHasData("image/png"));
+    assertArrayEquals(
+        pngBytes, platformPlugin.mPlatformMessageHandler.getClipboardBytes("image/png"));
+
+    platformPlugin.mPlatformMessageHandler.setClipboardBytes(
+        "image/png", pngBytes, "Image fallback text");
+    assertTrue(platformPlugin.mPlatformMessageHandler.clipboardHasData("image/png"));
+    assertTrue(platformPlugin.mPlatformMessageHandler.clipboardHasStrings());
+    assertArrayEquals(
+        pngBytes, platformPlugin.mPlatformMessageHandler.getClipboardBytes("image/png"));
+    assertEquals(
+        "Image fallback text",
+        platformPlugin.mPlatformMessageHandler.getClipboardData(clipboardFormat));
+  }
+
+  @Test
+  public void platformPlugin_getClipboardBytesFromContentUri() throws IOException {
+    View fakeDecorView = mock(View.class);
+    Window fakeWindow = mock(Window.class);
+    Activity mockActivity = mock(Activity.class);
+    when(fakeWindow.getDecorView()).thenReturn(fakeDecorView);
+    when(mockActivity.getWindow()).thenReturn(fakeWindow);
+    PlatformPlugin platformPlugin = new PlatformPlugin(mockActivity, mockPlatformChannel);
+    setUpForTextClipboardTests(mockActivity);
+
+    byte[] pngBytes = new byte[] {(byte) 137, 80, 78, 71, 1, 2, 3, 4};
+    ContentResolver contentResolver = mock(ContentResolver.class);
+    ClipData.Item mockItem = mock(ClipData.Item.class);
+    Uri mockUri = mock(Uri.class);
+    AssetFileDescriptor mockAssetFileDescriptor = mock(AssetFileDescriptor.class);
+    FileInputStream mockInputStream = mock(FileInputStream.class);
+    ByteArrayInputStream bais = new ByteArrayInputStream(pngBytes);
+
+    when(mockActivity.getContentResolver()).thenReturn(contentResolver);
+    when(mockUri.getScheme()).thenReturn("content");
+    when(mockItem.getUri()).thenReturn(mockUri);
+    when(contentResolver.openTypedAssetFileDescriptor(mockUri, "image/png", null))
+        .thenReturn(mockAssetFileDescriptor);
+    when(mockAssetFileDescriptor.createInputStream()).thenReturn(mockInputStream);
+    when(mockInputStream.read(any(byte[].class)))
+        .thenAnswer(invocation -> bais.read(invocation.getArgument(0)));
+
+    ClipData clip = new ClipData("image", new String[] {"image/png"}, mockItem);
+    clipboardManager.setPrimaryClip(clip);
+
+    assertArrayEquals(
+        pngBytes, platformPlugin.mPlatformMessageHandler.getClipboardBytes("image/png"));
+  }
+
+  @Test
+  public void platformPlugin_getClipboardBytesRejectsNonContentUri() {
+    View fakeDecorView = mock(View.class);
+    Window fakeWindow = mock(Window.class);
+    Activity mockActivity = mock(Activity.class);
+    when(fakeWindow.getDecorView()).thenReturn(fakeDecorView);
+    when(mockActivity.getWindow()).thenReturn(fakeWindow);
+    PlatformPlugin platformPlugin = new PlatformPlugin(mockActivity, mockPlatformChannel);
+    setUpForTextClipboardTests(mockActivity);
+    ContentResolver contentResolver = ctx.getContentResolver();
+    when(mockActivity.getContentResolver()).thenReturn(contentResolver);
+
+    Uri uri = Uri.parse("file:///sdcard/secret.png");
+    ClipData clip = new ClipData("image", new String[] {"image/png"}, new ClipData.Item(uri));
+    clipboardManager.setPrimaryClip(clip);
+
+    assertNull(platformPlugin.mPlatformMessageHandler.getClipboardBytes("image/png"));
   }
 
   @Config(sdk = API_LEVELS.API_29)

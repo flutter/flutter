@@ -583,14 +583,32 @@ class EnginePlatformDispatcher extends ui.PlatformDispatcher {
           case 'Clipboard.setData':
             final arguments = decoded.arguments as Map<String, Object?>;
             final text = arguments['text'] as String?;
-            ClipboardMessageHandler().setDataMethodCall(callback, text);
+            final Object? rawData = arguments['data'];
+            final Uint8List? bytes = switch (rawData) {
+              final Uint8List typedData => typedData,
+              final List<dynamic> list => Uint8List.fromList(list.cast<int>()),
+              _ => null,
+            };
+            final format = arguments['format'] as String?;
+            ClipboardMessageHandler().setDataMethodCall(
+              callback,
+              text,
+              data: bytes,
+              format: format,
+            );
             return;
           case 'Clipboard.getData':
             final format = decoded.arguments as String?;
             ClipboardMessageHandler().getDataMethodCall(callback, format);
             return;
           case 'Clipboard.hasStrings':
-            ClipboardMessageHandler().hasStringsMethodCall(callback);
+            final Object? rawArgs = decoded.arguments;
+            final String? format = switch (rawArgs) {
+              final String s => s,
+              final Map<String, Object?> m => m['format'] as String?,
+              _ => null,
+            };
+            ClipboardMessageHandler().hasStringsMethodCall(callback, format);
             return;
         }
 
