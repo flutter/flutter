@@ -50,7 +50,8 @@ SkPoint ApplyTransform(SkPoint& point, const SkM44& transform) {
   return SkPoint::Make(vector.x / vector.w, vector.y / vector.w);
 }
 
-CGPoint ConvertPointToGlobal(SemanticsObject* reference, CGPoint local_point) {
+// Converts `local_point` to the logical coordinate space of the reference's bridge view.
+CGPoint ConvertPointToBridgeView(SemanticsObject* reference, CGPoint local_point) {
   UIView* containerView = [reference bridgeView];
   if (!containerView) {
     return CGPointZero;
@@ -64,11 +65,11 @@ CGPoint ConvertPointToGlobal(SemanticsObject* reference, CGPoint local_point) {
   UIScreen* screen = containerView.window.screen;
   // Screen can be nil if the FlutterView is covered by another native view.
   CGFloat scale = (screen ?: UIScreen.mainScreen).scale;
-  auto result = CGPointMake(point.x() / scale, point.y() / scale);
-  return [containerView convertPoint:result toView:nil];
+  return CGPointMake(point.x() / scale, point.y() / scale);
 }
 
-CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
+// Converts `local_rect` to the logical coordinate space of the reference's bridge view.
+CGRect ConvertRectToBridgeView(SemanticsObject* reference, CGRect local_rect) {
   UIView* containerView = [reference bridgeView];
   if (!containerView) {
     return CGRectZero;
@@ -96,9 +97,18 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
   UIScreen* screen = containerView.window.screen;
   // Screen can be nil if the FlutterView is covered by another native view.
   CGFloat scale = (screen ?: UIScreen.mainScreen).scale;
-  auto result =
-      CGRectMake(rect.x() / scale, rect.y() / scale, rect.width() / scale, rect.height() / scale);
-  return UIAccessibilityConvertFrameToScreenCoordinates(result, containerView);
+  return CGRectMake(rect.x() / scale, rect.y() / scale, rect.width() / scale,
+                    rect.height() / scale);
+}
+
+// Converts `local_rect` to screen coordinates, as expected by `accessibilityFrame`.
+CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
+  UIView* containerView = [reference bridgeView];
+  if (!containerView) {
+    return CGRectZero;
+  }
+  return UIAccessibilityConvertFrameToScreenCoordinates(
+      ConvertRectToBridgeView(reference, local_rect), containerView);
 }
 
 }  // namespace
@@ -238,7 +248,9 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
   // Once the requirements are met, the iOS uses contentOffset to determine
   // what scroll actions are available. e.g. If the view scrolls vertically and
   // contentOffset is 0.0, only the scroll down action is available.
-  _scrollView.frame = self.accessibilityFrame;
+  const SkRect& rect = self.node.rect;
+  _scrollView.frame =
+      ConvertRectToBridgeView(self, CGRectMake(rect.x(), rect.y(), rect.width(), rect.height()));
   _scrollView.contentSize = [self contentSizeInternal];
   // See the documentation on `isDoingSystemScrolling`.
   if (!_scrollView.isDoingSystemScrolling) {
@@ -281,7 +293,7 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
   } else {
     result = CGRectMake(rect.x(), rect.y(), rect.width(), rect.height());
   }
-  return ConvertRectToGlobal(self, result).size;
+  return ConvertRectToBridgeView(self, result).size;
 }
 
 - (CGPoint)contentOffsetInternal {
@@ -289,9 +301,11 @@ CGRect ConvertRectToGlobal(SemanticsObject* reference, CGRect local_rect) {
   CGPoint origin = _scrollView.frame.origin;
   const SkRect& rect = self.node.rect;
   if (self.node.actions & flutter::kVerticalScrollSemanticsActions) {
-    result = ConvertPointToGlobal(self, CGPointMake(rect.x(), rect.y() + [self scrollPosition]));
+    result =
+        ConvertPointToBridgeView(self, CGPointMake(rect.x(), rect.y() + [self scrollPosition]));
   } else if (self.node.actions & flutter::kHorizontalScrollSemanticsActions) {
-    result = ConvertPointToGlobal(self, CGPointMake(rect.x() + [self scrollPosition], rect.y()));
+    result =
+        ConvertPointToBridgeView(self, CGPointMake(rect.x() + [self scrollPosition], rect.y()));
   } else {
     result = origin;
   }
