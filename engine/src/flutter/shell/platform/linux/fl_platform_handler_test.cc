@@ -222,3 +222,99 @@ TEST_F(FlPlatformHandlerTest, ExitApplicationDispose) {
   g_object_unref(application);
   EXPECT_TRUE(dispose_called);
 }
+
+
+// Regression test for https://github.com/flutter/flutter/issues/199487.
+// A refused exit request must release the stored System.exitApplication call,
+// so a later window close does not answer that completed call again.
+TEST_F(FlPlatformHandlerTest, ExitApplicationCancelReleasesCompletedCall) {
+  gboolean initialized = FALSE;
+  fl_mock_binary_messenger_invoke_json_method(
+      messenger, "flutter/platform", "System.initializationComplete", nullptr,
+      [](FlMockBinaryMessenger* messenger, FlMethodResponse* response,
+         gpointer user_data) {
+        gboolean* called = static_cast<gboolean*>(user_data);
+        *called = TRUE;
+      },
+      &initialized);
+  EXPECT_TRUE(initialized);
+
+  int request_exit_count = 0;
+  fl_mock_binary_messenger_set_json_method_channel(
+      messenger, "flutter/platform",
+      [](FlMockBinaryMessenger* messenger, GTask* task, const gchar* name,
+         FlValue* args, gpointer user_data) {
+        int* count = static_cast<int*>(user_data);
+        (*count)++;
+
+        EXPECT_STREQ(name, "System.requestAppExit");
+
+        // Refuse the exit, as an app with unsaved work would.
+        g_autoptr(FlValue) result = fl_value_new_map();
+        fl_value_set_string_take(result, "response",
+                                 fl_value_new_string("cancel"));
+        return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+      },
+      &request_exit_count);
+
+  struct ResponseState {
+    int count;
+    GMainLoop* loop;
+  } first_response = {0, loop};
+
+  g_autoptr(FlValue) args = fl_value_new_map();
+  fl_value_set_string_take(args, "type", fl_value_new_string("cancelable"));
+  fl_mock_binary_messenger_invoke_json_method(
+      messenger, "flutter/platform", "System.exitApplication", args,
+      [](FlMockBinaryMessenger* messenger, FlMethodResponse* response,
+         gpointer user_data) {
+        ResponseState* state = static_cast<ResponseState*>(user_data);
+        state->count++;
+
+        EXPECT_TRUE(FL_IS_METHOD_SUCCESS_RESPONSE(response));
+
+        g_autoptr(FlValue) expected_result = fl_value_new_map();
+        fl_value_set_string_take(expected_result, "response",
+                                 fl_value_new_string("cancel"));
+        EXPECT_TRUE(fl_value_equal(fl_method_success_response_get_result(
+                                       FL_METHOD_SUCCESS_RESPONSE(response)),
+                                   expected_result));
+
+        if (g_main_loop_is_running(state->loop)) {
+          g_main_loop_quit(state->loop);
+        }
+      },
+      &first_response);
+  g_main_loop_run(loop);
+  EXPECT_EQ(first_response.count, 1);
+  EXPECT_EQ(request_exit_count, 1);
+
+  // Simulate closing the window after the refused exit.
+  fl_platform_handler_request_app_exit(handler);
+  while (g_main_context_iteration(nullptr, FALSE)) {
+  }
+  EXPECT_EQ(request_exit_count, 2);
+  // Without the fix the completed call is still stored and gets answered again.
+  EXPECT_EQ(first_response.count, 1);
+
+  // A later exit request from Flutter must not be rejected as still in
+  // progress, which is what happens if the completed call is still stored.
+  struct SecondResponse {
+    gboolean called;
+    gboolean is_error;
+  } second_response = {FALSE, FALSE};
+  fl_mock_binary_messenger_invoke_json_method(
+      messenger, "flutter/platform", "System.exitApplication", args,
+      [](FlMockBinaryMessenger* messenger, FlMethodResponse* response,
+         gpointer user_data) {
+        SecondResponse* state = static_cast<SecondResponse*>(user_data);
+        state->called = TRUE;
+        state->is_error = FL_IS_METHOD_ERROR_RESPONSE(response);
+      },
+      &second_response);
+  while (g_main_context_iteration(nullptr, FALSE)) {
+  }
+  EXPECT_TRUE(second_response.called);
+  EXPECT_FALSE(second_response.is_error);
+  EXPECT_EQ(request_exit_count, 3);
+}
