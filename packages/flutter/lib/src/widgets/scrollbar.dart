@@ -16,6 +16,7 @@ library;
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui show PictureRecorder, SceneBuilder;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -289,6 +290,10 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
   /// partial obstructions such as display notches. If you only want additional
   /// margins around the scrollbar, see [mainAxisMargin].
   ///
+  /// When [RawScrollbar.padding] is null and this is the inherited
+  /// [MediaQueryData.padding], [RawScrollbar] paints with only the part of it
+  /// that the scrollbar overlaps. See [RawScrollbar.padding].
+  ///
   /// Defaults to [EdgeInsets.zero]. Offsets from all four directions must be
   /// greater than or equal to zero.
   ///
@@ -299,7 +304,10 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
   EdgeInsetsGeometry get padding => _padding;
   EdgeInsetsGeometry _padding;
   set padding(EdgeInsetsGeometry value) {
+    _baseSetInheritedPadding = false;
     if (padding == value) {
+      // Keep the instance, which tells whether it came from the MediaQuery.
+      _padding = value;
       return;
     }
 
@@ -394,8 +402,22 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
 
   // - Scrollbar Details
 
+  // Whether [paint] draws a scrollbar if there is enough space for it.
+  bool get _isVisible =>
+      fadeoutOpacityAnimation.value != 0.0 &&
+      _lastAxisDirection != null &&
+      _needPaint(_lastMetrics) &&
+      _lastMetrics!.maxScrollExtent.isFinite;
+
   Rect? _trackRect;
   EdgeInsets? _resolvedPadding;
+  // Whether [padding] was last set by RawScrollbarState.updateScrollbarPainter,
+  // to the ambient MediaQuery padding.
+  bool _baseSetInheritedPadding = false;
+  // Set by _RenderScrollbarPaddingResolver when the padding comes from the
+  // ambient MediaQuery, to the part of that padding the scrollbar overlaps.
+  EdgeInsets? _paddingOverride;
+  EdgeInsets get _effectivePadding => _paddingOverride ?? _resolvedPadding!;
   // The full painted length of the track
   double get _trackExtent => _lastMetrics!.viewportDimension - _totalTrackMainAxisOffsets;
   // The full length of the track that the thumb can travel
@@ -403,11 +425,11 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
   // Track Offsets
   // The track is offset by only padding.
   double get _totalTrackMainAxisOffsets =>
-      _isVertical ? _resolvedPadding!.vertical : _resolvedPadding!.horizontal;
+      _isVertical ? _effectivePadding.vertical : _effectivePadding.horizontal;
 
   double get _leadingTrackMainAxisOffset => switch (_resolvedOrientation) {
-    ScrollbarOrientation.left || ScrollbarOrientation.right => _resolvedPadding!.top,
-    ScrollbarOrientation.top || ScrollbarOrientation.bottom => _resolvedPadding!.left,
+    ScrollbarOrientation.left || ScrollbarOrientation.right => _effectivePadding.top,
+    ScrollbarOrientation.top || ScrollbarOrientation.bottom => _effectivePadding.left,
   };
 
   Rect? _thumbRect;
@@ -561,88 +583,12 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
       ..color = trackColor.withValues(alpha: trackColor.a * fadeoutOpacityAnimation.value);
   }
 
-  void _paintScrollbar(Canvas canvas, Size size) {
-    assert(
-      textDirection != null,
-      'A TextDirection must be provided before a Scrollbar can be painted.',
-    );
-    final double x, y;
-    final Size thumbSize, trackSize;
-    final Offset trackOffset, borderStart, borderEnd;
-    _debugAssertIsValidOrientation(_resolvedOrientation);
-    switch (_resolvedOrientation) {
-      case ScrollbarOrientation.left:
-        thumbSize = Size(thickness, _thumbExtent);
-        trackSize = Size(thickness + 2 * crossAxisMargin, _trackExtent);
-        x = crossAxisMargin + _resolvedPadding!.left;
-        y = _thumbOffset;
-        trackOffset = Offset(x - crossAxisMargin, _leadingTrackMainAxisOffset);
-        borderStart = trackOffset + Offset(trackSize.width, 0.0);
-        borderEnd = Offset(trackOffset.dx + trackSize.width, trackOffset.dy + _trackExtent);
-      case ScrollbarOrientation.right:
-        thumbSize = Size(thickness, _thumbExtent);
-        trackSize = Size(thickness + 2 * crossAxisMargin, _trackExtent);
-        x = size.width - thickness - crossAxisMargin - _resolvedPadding!.right;
-        y = _thumbOffset;
-        trackOffset = Offset(x - crossAxisMargin, _leadingTrackMainAxisOffset);
-        borderStart = trackOffset;
-        borderEnd = Offset(trackOffset.dx, trackOffset.dy + _trackExtent);
-      case ScrollbarOrientation.top:
-        thumbSize = Size(_thumbExtent, thickness);
-        trackSize = Size(_trackExtent, thickness + 2 * crossAxisMargin);
-        x = _thumbOffset;
-        y = crossAxisMargin + _resolvedPadding!.top;
-        trackOffset = Offset(_leadingTrackMainAxisOffset, y - crossAxisMargin);
-        borderStart = trackOffset + Offset(0.0, trackSize.height);
-        borderEnd = Offset(trackOffset.dx + _trackExtent, trackOffset.dy + trackSize.height);
-      case ScrollbarOrientation.bottom:
-        thumbSize = Size(_thumbExtent, thickness);
-        trackSize = Size(_trackExtent, thickness + 2 * crossAxisMargin);
-        x = _thumbOffset;
-        y = size.height - thickness - crossAxisMargin - _resolvedPadding!.bottom;
-        trackOffset = Offset(_leadingTrackMainAxisOffset, y - crossAxisMargin);
-        borderStart = trackOffset;
-        borderEnd = Offset(trackOffset.dx + _trackExtent, trackOffset.dy);
-    }
+  // Computes the track and thumb for a scrollbar of the given size, or clears
+  // them if there is no scrollbar to paint or hit test.
+  void _updateGeometry(Size size) {
+    _trackRect = null;
+    _thumbRect = null;
 
-    // Whether we paint or not, calculating these rects allows us to hit test
-    // when the scrollbar is transparent.
-    _trackRect = trackOffset & trackSize;
-    _thumbRect = Offset(x, y) & thumbSize;
-
-    // Paint if the opacity dictates visibility
-    if (fadeoutOpacityAnimation.value != 0.0) {
-      // Track
-      if (trackRadius == null) {
-        canvas.drawRect(_trackRect!, _paintTrack());
-      } else {
-        canvas.drawRRect(RRect.fromRectAndRadius(_trackRect!, trackRadius!), _paintTrack());
-      }
-      // Track Border
-      canvas.drawLine(borderStart, borderEnd, _paintTrack(isBorder: true));
-      if (radius != null) {
-        // Rounded rect thumb
-        canvas.drawRRect(RRect.fromRectAndRadius(_thumbRect!, radius!), _paintThumb);
-        return;
-      }
-      if (shape == null) {
-        // Square thumb
-        canvas.drawRect(_thumbRect!, _paintThumb);
-        return;
-      }
-      // Custom-shaped thumb
-      if (shape!.preferPaintInterior) {
-        shape!.paintInterior(canvas, _thumbRect!, _paintThumb);
-      } else {
-        final Path outerPath = shape!.getOuterPath(_thumbRect!);
-        canvas.drawPath(outerPath, _paintThumb);
-      }
-      shape!.paint(canvas, _thumbRect!);
-    }
-  }
-
-  @override
-  void paint(Canvas canvas, Size size) {
     if (_lastAxisDirection == null || !_needPaint(_lastMetrics)) {
       return;
     }
@@ -662,7 +608,90 @@ class ScrollbarPainter extends ChangeNotifier implements CustomPainter {
     final double thumbPositionOffset = _getScrollToTrack(_lastMetrics!, _thumbExtent);
     _thumbOffset = thumbPositionOffset + _leadingThumbMainAxisOffset;
 
-    return _paintScrollbar(canvas, size);
+    assert(
+      textDirection != null,
+      'A TextDirection must be provided before a Scrollbar can be painted.',
+    );
+    final double x, y;
+    final Size thumbSize, trackSize;
+    final Offset trackOffset;
+    _debugAssertIsValidOrientation(_resolvedOrientation);
+    switch (_resolvedOrientation) {
+      case ScrollbarOrientation.left:
+        thumbSize = Size(thickness, _thumbExtent);
+        trackSize = Size(thickness + 2 * crossAxisMargin, _trackExtent);
+        x = crossAxisMargin + _effectivePadding.left;
+        y = _thumbOffset;
+        trackOffset = Offset(x - crossAxisMargin, _leadingTrackMainAxisOffset);
+      case ScrollbarOrientation.right:
+        thumbSize = Size(thickness, _thumbExtent);
+        trackSize = Size(thickness + 2 * crossAxisMargin, _trackExtent);
+        x = size.width - thickness - crossAxisMargin - _effectivePadding.right;
+        y = _thumbOffset;
+        trackOffset = Offset(x - crossAxisMargin, _leadingTrackMainAxisOffset);
+      case ScrollbarOrientation.top:
+        thumbSize = Size(_thumbExtent, thickness);
+        trackSize = Size(_trackExtent, thickness + 2 * crossAxisMargin);
+        x = _thumbOffset;
+        y = crossAxisMargin + _effectivePadding.top;
+        trackOffset = Offset(_leadingTrackMainAxisOffset, y - crossAxisMargin);
+      case ScrollbarOrientation.bottom:
+        thumbSize = Size(_thumbExtent, thickness);
+        trackSize = Size(_trackExtent, thickness + 2 * crossAxisMargin);
+        x = _thumbOffset;
+        y = size.height - thickness - crossAxisMargin - _effectivePadding.bottom;
+        trackOffset = Offset(_leadingTrackMainAxisOffset, y - crossAxisMargin);
+    }
+
+    _trackRect = trackOffset & trackSize;
+    _thumbRect = Offset(x, y) & thumbSize;
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Whether we paint or not, calculating these rects allows us to hit test
+    // when the scrollbar is transparent.
+    _updateGeometry(size);
+    final Rect? trackRect = _trackRect;
+    final Rect? thumbRect = _thumbRect;
+
+    // Paint if the opacity dictates visibility
+    if (trackRect == null || thumbRect == null || fadeoutOpacityAnimation.value == 0.0) {
+      return;
+    }
+
+    // Track
+    if (trackRadius == null) {
+      canvas.drawRect(trackRect, _paintTrack());
+    } else {
+      canvas.drawRRect(RRect.fromRectAndRadius(trackRect, trackRadius!), _paintTrack());
+    }
+    // Track Border
+    final (Offset borderStart, Offset borderEnd) = switch (_resolvedOrientation) {
+      ScrollbarOrientation.left => (trackRect.topRight, trackRect.bottomRight),
+      ScrollbarOrientation.right => (trackRect.topLeft, trackRect.bottomLeft),
+      ScrollbarOrientation.top => (trackRect.bottomLeft, trackRect.bottomRight),
+      ScrollbarOrientation.bottom => (trackRect.topLeft, trackRect.topRight),
+    };
+    canvas.drawLine(borderStart, borderEnd, _paintTrack(isBorder: true));
+    if (radius != null) {
+      // Rounded rect thumb
+      canvas.drawRRect(RRect.fromRectAndRadius(thumbRect, radius!), _paintThumb);
+      return;
+    }
+    if (shape == null) {
+      // Square thumb
+      canvas.drawRect(thumbRect, _paintThumb);
+      return;
+    }
+    // Custom-shaped thumb
+    if (shape!.preferPaintInterior) {
+      shape!.paintInterior(canvas, thumbRect, _paintThumb);
+    } else {
+      final Path outerPath = shape!.getOuterPath(thumbRect);
+      canvas.drawPath(outerPath, _paintThumb);
+    }
+    shape!.paint(canvas, thumbRect);
   }
 
   // - Scroll Position Conversion
@@ -1365,7 +1394,21 @@ class RawScrollbar extends StatefulWidget {
 
   /// The insets by which the scrollbar thumb and track should be padded.
   ///
-  /// When null, the inherited [MediaQueryData.padding] is used.
+  /// When null, the inherited [MediaQueryData.padding] is used, but only on
+  /// the sides where the scrollbar reaches into it. The padding is measured from
+  /// the edges of the areas covered by the enclosing [MediaQuery] widgets, such
+  /// as the whole view, so a scrollbar that ends short of those edges is not
+  /// inset from them. For example, a short horizontal list at the top of the
+  /// screen keeps its scrollbar at its own bottom edge rather than raising it by
+  /// the height of the system navigation bar.
+  ///
+  /// The inherited padding is used in full when the overlap can't be
+  /// determined, for example when the scrollbar is rotated relative to those
+  /// areas or is in a different view. To ignore the inherited padding, wrap the
+  /// scrollbar in [MediaQuery.removePadding] or set this to [EdgeInsets.zero].
+  ///
+  /// When non-null, this value is used as is, including when it equals the
+  /// inherited [MediaQueryData.padding].
   ///
   /// Defaults to null.
   final EdgeInsetsGeometry? padding;
@@ -1634,6 +1677,7 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
   /// Subclasses can override to configure the [scrollbarPainter].
   @protected
   void updateScrollbarPainter() {
+    _calledBaseUpdateScrollbarPainter = true;
     final TextDirection textDirection = Directionality.of(context);
     scrollbarPainter
       ..color = widget.thumbColor ?? const Color(0x66BCBCBC)
@@ -1648,6 +1692,7 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
       ..thickness = widget.thickness ?? _kScrollbarThickness
       ..radius = widget.radius
       ..padding = (widget.padding ?? MediaQuery.paddingOf(context)).resolve(textDirection)
+      .._baseSetInheritedPadding = widget.padding == null
       ..scrollbarOrientation = widget.scrollbarOrientation
       ..mainAxisMargin = widget.mainAxisMargin
       ..shape = widget.shape
@@ -2242,6 +2287,7 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     if (_scrollbarPainterKey.currentContext == null) {
       return false;
     }
+    _updateHiddenScrollbarGeometry();
     final Offset localOffset = _getLocalOffset(_scrollbarPainterKey, position);
     return scrollbarPainter.hitTestInteractive(localOffset, kind, forHover: true);
   }
@@ -2398,10 +2444,173 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
     super.dispose();
   }
 
+  // Set by updateScrollbarPainter, to detect subclasses that don't call super.
+  bool _calledBaseUpdateScrollbarPainter = false;
+
+  // An ancestor can move the scrollbar without repainting it. While it is
+  // visible, _ScrollbarPaddingLayer keeps its geometry up to date. While it is
+  // hidden there is no such layer, so this has to be called before hit testing.
+  void _updateHiddenScrollbarGeometry() {
+    if (scrollbarPainter._paddingOverride == null ||
+        scrollbarPainter.fadeoutOpacityAnimation.value != 0.0) {
+      return;
+    }
+    final box = _scrollbarPainterKey.currentContext!.findRenderObject()! as RenderBox;
+    final EdgeInsets padding = _resolveMediaQueryPadding(box);
+    if (padding != scrollbarPainter._paddingOverride) {
+      scrollbarPainter
+        .._paddingOverride = padding
+        .._updateGeometry(box.size);
+    }
+  }
+
+  // The part of the ambient MediaQuery padding that `box` overlaps, in the
+  // coordinates of `box`.
+  //
+  // MediaQueryData doesn't say which edges its padding is measured from, so
+  // each side is measured from the box of every enclosing MediaQuery, and the
+  // largest overlap is used. A MediaQuery is skipped for a side if it repeats
+  // the value it inherits and is shrink-wrapped, like the one Scaffold adds
+  // around a short body, because its edge is then only the edge of its content.
+  EdgeInsets _resolveMediaQueryPadding(RenderBox box) {
+    final EdgeInsets padding = scrollbarPainter._resolvedPadding!;
+    if (!mounted) {
+      return padding;
+    }
+
+    double? left, top, right, bottom;
+    InheritedElement? element = context.getElementForInheritedWidgetOfExactType<MediaQuery>();
+    // The edges of a MediaQuery in another view are unrelated.
+    while (element != null && element.renderObject?.owner == box.owner) {
+      final InheritedElement? parent = _getParentMediaQuery(element);
+      final EdgeInsets current = (element.widget as MediaQuery).data.padding;
+      final EdgeInsets? inherited = parent != null && parent.renderObject?.owner == box.owner
+          ? (parent.widget as MediaQuery).data.padding
+          : null;
+
+      final RenderObject renderObject = element.renderObject!;
+      final RenderBox? area = renderObject is RenderBox && renderObject.hasSize
+          ? renderObject
+          : null;
+      final Matrix4? transform = area == null ? null : box.getTransformTo(area);
+      final Offset? scale = transform == null ? null : _getAxisAlignedScale(transform);
+      final Rect? rect = scale == null
+          ? null
+          : MatrixUtils.transformRect(transform!, Offset.zero & box.size);
+
+      double? resolveSide(
+        double? overlap,
+        double inset, {
+        required bool isRepeated,
+        required bool isShrinkWrapped,
+        required double? distanceToEdge,
+        required double? scale,
+      }) {
+        if (area == null) {
+          // A sliver has no edges to measure from. If it introduced the inset,
+          // use the inset in full.
+          return isRepeated ? overlap : overlap ?? inset;
+        }
+        if (isRepeated && isShrinkWrapped) {
+          return overlap;
+        }
+        if (distanceToEdge == null || scale == null) {
+          return inset;
+        }
+        return math.max(overlap ?? 0.0, clampDouble((inset - distanceToEdge) / scale, 0.0, inset));
+      }
+
+      final bool isWidthShrinkWrapped = area != null && area.size.width < area.constraints.maxWidth;
+      final bool isHeightShrinkWrapped =
+          area != null && area.size.height < area.constraints.maxHeight;
+      left = resolveSide(
+        left,
+        padding.left,
+        isRepeated: current.left == inherited?.left,
+        isShrinkWrapped: isWidthShrinkWrapped,
+        distanceToEdge: rect?.left,
+        scale: scale?.dx,
+      );
+      top = resolveSide(
+        top,
+        padding.top,
+        isRepeated: current.top == inherited?.top,
+        isShrinkWrapped: isHeightShrinkWrapped,
+        distanceToEdge: rect?.top,
+        scale: scale?.dy,
+      );
+      right = resolveSide(
+        right,
+        padding.right,
+        isRepeated: current.right == inherited?.right,
+        isShrinkWrapped: isWidthShrinkWrapped,
+        distanceToEdge: rect == null ? null : area!.size.width - rect.right,
+        scale: scale?.dx,
+      );
+      bottom = resolveSide(
+        bottom,
+        padding.bottom,
+        isRepeated: current.bottom == inherited?.bottom,
+        isShrinkWrapped: isHeightShrinkWrapped,
+        distanceToEdge: rect == null ? null : area!.size.height - rect.bottom,
+        scale: scale?.dy,
+      );
+      element = parent;
+    }
+
+    return EdgeInsets.fromLTRB(
+      left ?? padding.left,
+      top ?? padding.top,
+      right ?? padding.right,
+      bottom ?? padding.bottom,
+    );
+  }
+
+  static InheritedElement? _getParentMediaQuery(InheritedElement element) {
+    // An InheritedElement finds itself, so look it up from its parent.
+    Element? parent;
+    element.visitAncestorElements((Element ancestor) {
+      parent = ancestor;
+      return false;
+    });
+    return parent?.getElementForInheritedWidgetOfExactType<MediaQuery>();
+  }
+
+  // The scale of `transform` on each axis, or null if it does more than
+  // translate and scale up or down.
+  static Offset? _getAxisAlignedScale(Matrix4 transform) {
+    final Float64List storage = transform.storage;
+    final bool isAxisAligned =
+        storage[0] > 0.0 &&
+        storage[1] == 0.0 &&
+        storage[3] == 0.0 &&
+        storage[4] == 0.0 &&
+        storage[5] > 0.0 &&
+        storage[7] == 0.0 &&
+        storage[15] == 1.0;
+    return isAxisAligned ? Offset(storage[0], storage[5]) : null;
+  }
+
   @protected
   @override
   Widget build(BuildContext context) {
+    _calledBaseUpdateScrollbarPainter = false;
     updateScrollbarPainter();
+
+    // Only adjust the padding when the painter uses the ambient MediaQuery
+    // padding. Padding from RawScrollbar.padding or from a subclass's
+    // updateScrollbarPainter is left as is.
+    final EdgeInsets? mediaQueryPadding = widget.padding == null
+        ? MediaQuery.maybePaddingOf(context)
+        : null;
+    // Subclasses that don't call super, such as the Material and Cupertino
+    // scrollbars, set the padding to the instance they get from the MediaQuery.
+    final bool usesMediaQueryPadding =
+        mediaQueryPadding != null &&
+        mediaQueryPadding != EdgeInsets.zero &&
+        (_calledBaseUpdateScrollbarPainter
+            ? scrollbarPainter._baseSetInheritedPadding
+            : identical(scrollbarPainter.padding, mediaQueryPadding));
 
     return NotificationListener<ScrollMetricsNotification>(
       onNotification: _handleScrollMetricsNotification,
@@ -2443,10 +2652,14 @@ class RawScrollbarState<T extends RawScrollbar> extends State<T> with TickerProv
                       break;
                   }
                 },
-                child: CustomPaint(
-                  key: _scrollbarPainterKey,
-                  foregroundPainter: scrollbarPainter,
-                  child: RepaintBoundary(child: widget.child),
+                child: _ScrollbarPaddingResolver(
+                  painter: scrollbarPainter,
+                  resolvePadding: usesMediaQueryPadding ? _resolveMediaQueryPadding : null,
+                  child: CustomPaint(
+                    key: _scrollbarPainterKey,
+                    foregroundPainter: scrollbarPainter,
+                    child: RepaintBoundary(child: widget.child),
+                  ),
                 ),
               ),
             ),
@@ -2531,5 +2744,120 @@ class _HorizontalThumbDragGestureRecognizer extends HorizontalDragGestureRecogni
   @override
   bool isPointerAllowed(PointerEvent event) {
     return _isThumbEvent(_customPaintKey, event) && super.isPointerAllowed(event);
+  }
+}
+
+/// Returns the padding that the scrollbar painted over `box` should use.
+typedef _ScrollbarPaddingCallback = EdgeInsets Function(RenderBox box);
+
+/// Keeps the padding a [ScrollbarPainter] uses in sync with where the scrollbar
+/// is on screen.
+class _ScrollbarPaddingResolver extends SingleChildRenderObjectWidget {
+  const _ScrollbarPaddingResolver({
+    required this.painter,
+    required this.resolvePadding,
+    required super.child,
+  });
+
+  final ScrollbarPainter painter;
+
+  /// Called to get the padding to paint with, or null to use
+  /// [ScrollbarPainter.padding] as is.
+  final _ScrollbarPaddingCallback? resolvePadding;
+
+  @override
+  _RenderScrollbarPaddingResolver createRenderObject(BuildContext context) {
+    return _RenderScrollbarPaddingResolver(painter: painter, resolvePadding: resolvePadding);
+  }
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderScrollbarPaddingResolver renderObject) {
+    renderObject
+      ..painter = painter
+      ..resolvePadding = resolvePadding;
+  }
+}
+
+class _RenderScrollbarPaddingResolver extends RenderProxyBox {
+  _RenderScrollbarPaddingResolver({required this._painter, required this._resolvePadding});
+
+  ScrollbarPainter get painter => _painter;
+  ScrollbarPainter _painter;
+  set painter(ScrollbarPainter value) {
+    if (_painter == value) {
+      return;
+    }
+    _painter._paddingOverride = null;
+    _painter = value;
+    markNeedsPaint();
+  }
+
+  _ScrollbarPaddingCallback? get resolvePadding => _resolvePadding;
+  _ScrollbarPaddingCallback? _resolvePadding;
+  set resolvePadding(_ScrollbarPaddingCallback? value) {
+    if (_resolvePadding == value) {
+      return;
+    }
+    _resolvePadding = value;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final _ScrollbarPaddingCallback? resolvePadding = _resolvePadding;
+    _painter._paddingOverride = resolvePadding?.call(this);
+    // The painter notifies its listeners, which repaints this, before a hidden
+    // scrollbar becomes visible.
+    if (resolvePadding == null || !_painter._isVisible) {
+      layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    // An ancestor can move this render object without repainting it, for
+    // example when a parent scroll view scrolls. The layer checks the padding
+    // again whenever a frame is composited, when all transforms are final.
+    final _ScrollbarPaddingLayer paddingLayer =
+        (layer as _ScrollbarPaddingLayer?) ?? _ScrollbarPaddingLayer();
+    paddingLayer.onAddToScene = () => _updatePadding(paddingLayer, offset);
+    layer = paddingLayer;
+    context.pushLayer(paddingLayer, super.paint, offset);
+  }
+
+  void _updatePadding(_ScrollbarPaddingLayer paddingLayer, Offset offset) {
+    final _ScrollbarPaddingCallback? resolvePadding = _resolvePadding;
+    if (resolvePadding == null || !attached) {
+      return;
+    }
+    final EdgeInsets padding = resolvePadding(this);
+    if (padding == _painter._paddingOverride) {
+      return;
+    }
+    _painter._paddingOverride = padding;
+
+    // Only the scrollbar changes, so replace its picture and keep the child's
+    // layers. The scrollbar is the foreground of the child CustomPaint, whose
+    // own child is a RepaintBoundary, so its picture is the last layer.
+    final ui.PictureRecorder recorder = RendererBinding.instance.createPictureRecorder();
+    final Canvas canvas = RendererBinding.instance.createCanvas(recorder);
+    canvas.translate(offset.dx, offset.dy);
+    _painter.paint(canvas, size);
+    (paddingLayer.lastChild! as PictureLayer).picture = recorder.endRecording();
+  }
+}
+
+/// A layer that calls [onAddToScene] every time a frame is composited, before
+/// its children are added to the scene.
+class _ScrollbarPaddingLayer extends ContainerLayer {
+  VoidCallback? onAddToScene;
+
+  // The padding depends on the transforms of ancestor layers, which can change
+  // without this layer being notified. This doesn't schedule any frames.
+  @override
+  bool get alwaysNeedsAddToScene => true;
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    onAddToScene?.call();
+    addChildrenToScene(builder);
   }
 }
