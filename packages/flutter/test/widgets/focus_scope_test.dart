@@ -1355,6 +1355,30 @@ void main() {
       expect(FocusManager.instance.rootScope.descendants, hasLength(2));
     });
 
+    // Verifies that removing a Focus widget clears the context of a FocusNode that
+    // is owned outside of the widget, and that the node gets a new context when
+    // another Focus widget uses it.
+    //
+    // The owner may keep the node alive after the widget is removed, so a retained
+    // context would keep the removed element from being garbage collected.
+    testWidgets('An external node does not keep the context of a removed Focus', (
+      WidgetTester tester,
+    ) async {
+      final node = FocusNode();
+      addTearDown(node.dispose);
+      final GlobalKey key = GlobalKey();
+
+      await tester.pumpWidget(Focus(key: key, focusNode: node, child: Container()));
+      expect(node.context, equals(key.currentContext));
+
+      await tester.pumpWidget(Container());
+      expect(node.context, isNull);
+
+      // The node can be used again by another Focus widget.
+      await tester.pumpWidget(Focus(key: key, focusNode: node, child: Container()));
+      expect(node.context, equals(key.currentContext));
+    });
+
     testWidgets('Focus widgets set Semantics information about focus', (WidgetTester tester) async {
       final GlobalKey<TestFocusState> key = GlobalKey();
 
