@@ -3487,6 +3487,7 @@ class EditableTextState extends State<EditableText>
   void didUpdateWidget(EditableText oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
+      _verticalSelectionUpdateAction.cancelPendingMovements();
       oldWidget.controller.removeListener(_didChangeTextEditingValue);
       widget.controller.addListener(_didChangeTextEditingValue);
       _updateRemoteEditingValueIfNeeded();
@@ -5015,6 +5016,7 @@ class EditableTextState extends State<EditableText>
         _handleSelectionChanged(updatedSelection, null);
       }
     } else {
+      _verticalSelectionUpdateAction.cancelPendingMovements();
       WidgetsBinding.instance.removeObserver(this);
       setState(() {
         _currentPromptRectRange = null;
@@ -6792,8 +6794,14 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
 
   VerticalCaretMovementRun? _verticalMovementRun;
   TextSelection? _runSelection;
+  List<(T, BuildContext)>? _pendingMovements;
+
+  void cancelPendingMovements() {
+    _pendingMovements = null;
+  }
 
   void stopCurrentVerticalRunIfSelectionChanges() {
+    cancelPendingMovements();
     final TextSelection? runSelection = _runSelection;
     if (runSelection == null) {
       assert(_verticalMovementRun == null);
@@ -6816,12 +6824,43 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
   void invoke(T intent, [BuildContext? context]) {
     assert(state._value.selection.isValid);
 
-    final bool collapseSelection = intent.collapseSelection || !state.widget.selectionEnabled;
-    final TextEditingValue value = state._textEditingValueforTextLayoutMetrics;
-    if (!value.selection.isValid) {
+    final TextEditingValue value = state._value;
+    final TextEditingValue layoutValue = state._textEditingValueforTextLayoutMetrics;
+    if (_pendingMovements != null ||
+        value.text != layoutValue.text ||
+        value.composing != layoutValue.composing) {
+      // Wait until the layout reflects the latest text. Consecutive navigation
+      // intents received before the frame must be applied in order.
+      if (_pendingMovements case final List<(T, BuildContext)> pending) {
+        pending.add((intent, context!));
+        return;
+      }
+      final pending = <(T, BuildContext)>[(intent, context!)];
+      _pendingMovements = pending;
+      SchedulerBinding.instance.addPostFrameCallback((Duration _) {
+        if (!identical(_pendingMovements, pending)) {
+          return;
+        }
+        _pendingMovements = null;
+        if (!state.mounted || !state._hasFocus) {
+          return;
+        }
+        for (final (T movement, BuildContext movementContext) in pending) {
+          if (!movementContext.mounted || !isActionEnabled) {
+            return;
+          }
+          final TextEditingValue currentValue = state._value;
+          if (currentValue.text != value.text || currentValue.composing != value.composing) {
+            return;
+          }
+          invoke(movement, movementContext);
+        }
+      }, debugLabel: 'EditableText.verticalSelection');
+      SchedulerBinding.instance.ensureVisualUpdate();
       return;
     }
 
+    final bool collapseSelection = intent.collapseSelection || !state.widget.selectionEnabled;
     if (_verticalMovementRun?.isValid == false) {
       _verticalMovementRun = null;
       _runSelection = null;
@@ -6829,7 +6868,7 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
 
     final VerticalCaretMovementRun currentRun =
         _verticalMovementRun ??
-        state.renderEditable.startVerticalCaretMovement(state.renderEditable.selection!.extent);
+        state.renderEditable.startVerticalCaretMovement(value.selection.extent);
 
     final bool shouldMove = intent is ExtendSelectionVerticallyToAdjacentPageIntent
         ? currentRun.moveByOffset((intent.forward ? 1.0 : -1.0) * state.renderEditable.size.height)
