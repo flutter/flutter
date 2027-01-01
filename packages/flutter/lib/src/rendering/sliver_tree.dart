@@ -315,6 +315,18 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
   final Map<UniqueKey, LayerHandle<ClipRectLayer>> _clipHandles =
       <UniqueKey, LayerHandle<ClipRectLayer>>{};
 
+  // Clip the rows after the animating parent through trailingIndex. Use the
+  // parent's trailing edge because the first row's leading edge is moving.
+  Rect _clipRectFor(int parentIndex, int trailingIndex) {
+    final double leadingOffset = indexToLayoutOffset(0.0, parentIndex) + itemExtentOf(parentIndex)!;
+    final double trailingOffset =
+        indexToLayoutOffset(0.0, trailingIndex) + itemExtentOf(trailingIndex)!;
+    return Rect.fromPoints(
+      Offset(0.0, leadingOffset),
+      Offset(constraints.crossAxisExtent, trailingOffset),
+    );
+  }
+
   @override
   bool hitTestChildren(
     SliverHitTestResult result, {
@@ -338,19 +350,7 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
       if (parentIndex >= trailingIndex) {
         continue;
       }
-      Rect? clip;
-      if (parentIndex >= 0) {
-        // These clip rects deliberately mirror paint(); changes to its clip
-        // coordinates must also be applied here.
-        final double leadingOffset =
-            indexToLayoutOffset(0.0, parentIndex) + itemExtentOf(parentIndex)!;
-        final double trailingOffset =
-            indexToLayoutOffset(0.0, trailingIndex) + itemExtentOf(trailingIndex)!;
-        clip = Rect.fromPoints(
-          Offset(0.0, leadingOffset),
-          Offset(constraints.crossAxisExtent, trailingOffset),
-        );
-      }
+      final Rect? clip = parentIndex < 0 ? null : _clipRectFor(parentIndex, trailingIndex);
       while (child != null && indexOf(child) > parentIndex) {
         if ((clip == null || clip.contains(Offset(crossAxisPosition, mainAxisPosition))) &&
             hitTestBoxChild(
@@ -421,24 +421,8 @@ class RenderTreeSliver extends RenderSliverVariedExtentList {
     while (paintSegments.isNotEmpty) {
       final _PaintSegment segment = paintSegments.removeAt(0);
 
-      // Rect is calculated by the trailing edge of the parent (preceding
-      // leadingIndex), and the trailing edge of the trailing index. We cannot
-      // rely on the leading edge of the leading index, because it is currently
-      // moving.
-      //
-      // parentIndex is always a real animating node (the unclipped first
-      // segment is already painted), so its extent is added even when it is
-      // index 0. Otherwise the clip starts at the parent's leading edge and its
-      // children paint over it.
       final int parentIndex = math.max(segment.leadingIndex - 1, 0);
-      final double leadingOffset =
-          indexToLayoutOffset(0.0, parentIndex) + itemExtentOf(parentIndex)!;
-      final double trailingOffset =
-          indexToLayoutOffset(0.0, segment.trailingIndex) + itemExtentOf(segment.trailingIndex)!;
-      final rect = Rect.fromPoints(
-        Offset(0.0, leadingOffset),
-        Offset(constraints.crossAxisExtent, trailingOffset),
-      );
+      final Rect rect = _clipRectFor(parentIndex, segment.trailingIndex);
       // We use the same animation key to keep track of the clip layer, unless
       // this is the odd man out segment.
       final UniqueKey key = _animationLeadingIndices[parentIndex]!;
