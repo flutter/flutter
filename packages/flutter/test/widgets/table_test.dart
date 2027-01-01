@@ -1742,7 +1742,7 @@ void main() {
       expect(tester.getSize(find.byType(Table)), const Size(300.0, 40.0));
     });
 
-    testWidgets('colSpan does not measure the cell if it covers a FlexColumnWidth column', (
+    testWidgets('colSpan does not measure a cell over a FlexColumnWidth in a bounded table', (
       WidgetTester tester,
     ) async {
       // A LayoutBuilder does not support intrinsic dimensions.
@@ -1750,6 +1750,7 @@ void main() {
         <int, TableColumnWidth>{0: FlexColumnWidth(), 1: FlexColumnWidth()},
         <int, TableColumnWidth>{0: FlexColumnWidth(), 1: IntrinsicColumnWidth()},
         <int, TableColumnWidth>{0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
+        <int, TableColumnWidth>{0: IntrinsicColumnWidth(flex: 1.0), 1: FlexColumnWidth()},
       ]) {
         late double cellWidth;
         await tester.pumpWidget(

@@ -559,8 +559,9 @@ class TableCell extends StatelessWidget {
   /// columns are first sized to fit their other cells. If that is not wide
   /// enough for the cell, the columns whose width depends on their cells, such
   /// as [IntrinsicColumnWidth], grow and share the missing width between them.
-  /// Columns that have a flex factor grow first. Columns whose width does not
-  /// depend on their cells, such as [FixedColumnWidth], are not affected.
+  /// Columns that have a flex factor grow first. This measures the cell, so it
+  /// has to support intrinsic dimensions. Columns whose width does not depend on
+  /// their cells, such as [FixedColumnWidth], are not affected.
   ///
   /// If the cell covers a column that only takes a part of the remaining width
   /// of the table, such as [FlexColumnWidth], the cell relies on that width and

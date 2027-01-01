@@ -85,12 +85,13 @@ abstract class TableColumnWidth {
   /// in the table for this column. Walking the cells is by definition
   /// O(N), so algorithms that do that should be considered expensive.
   ///
-  /// {@template flutter.rendering.TableColumnWidth.spans}
+  /// {@template flutter.rendering.TableColumnWidth.minIntrinsicWidth.spans}
   /// Cells that span several columns are not among them, so `cells` can be
   /// empty. To find out how much of the width of the spanning cells this column
-  /// can take, [RenderTable] calls this method again with only those cells,
+  /// can take, [RenderTable] may call this method again with only those cells,
   /// separately for every set of columns that they cover. A column whose width
-  /// does not depend on its cells should return the same width for every call.
+  /// does not depend on its cells should return the same width for every call
+  /// with the same `containerWidth`.
   /// {@endtemplate}
   ///
   /// The `containerWidth` argument is the `maxWidth` of the incoming
@@ -107,7 +108,7 @@ abstract class TableColumnWidth {
   /// in the table for this column. Walking the cells is by definition
   /// O(N), so algorithms that do that should be considered expensive.
   ///
-  /// {@macro flutter.rendering.TableColumnWidth.spans}
+  /// {@macro flutter.rendering.TableColumnWidth.minIntrinsicWidth.spans}
   ///
   /// The `containerWidth` argument is the `maxWidth` of the incoming
   /// constraints for the table, and might be infinite.
@@ -1340,12 +1341,22 @@ class RenderTable extends RenderBox {
       flexes[x] = flex;
     }
 
+    bool hasSameWidthFor(Iterable<RenderBox> cells, int x) {
+      final TableColumnWidth columnWidth = _columnWidths[x] ?? defaultColumnWidth;
+      return columnWidth.maxIntrinsicWidth(cells, containerWidth) == widths[x] &&
+          columnWidth.minIntrinsicWidth(cells, containerWidth) == minWidths[x];
+    }
+
+    // A column does not depend on its cells if it has the same width without any
+    // cells and with only the cells of the span. Comparing the latter alone is
+    // not enough, because a [MinColumnWidth] column can reach its limit with
+    // either set of cells. Checking the former first also avoids measuring the
+    // cells of the span, which might not support it.
     bool isFlexible(_ColumnSpan span) {
       for (int x = span.x; x < span.x + span.colSpan; x += 1) {
-        final TableColumnWidth columnWidth = _columnWidths[x] ?? defaultColumnWidth;
         if (flexes[x] != null &&
-            columnWidth.maxIntrinsicWidth(span.cells, containerWidth) == widths[x] &&
-            columnWidth.minIntrinsicWidth(span.cells, containerWidth) == minWidths[x]) {
+            hasSameWidthFor(const <RenderBox>[], x) &&
+            hasSameWidthFor(span.cells, x)) {
           return true;
         }
       }
@@ -1372,8 +1383,7 @@ class RenderTable extends RenderBox {
   // Measuring a column with only the cells of the span tells how far it can grow
   // for them: an [IntrinsicColumnWidth] column could take all of their width, a
   // [FixedColumnWidth] column stays as it is, and a [MinColumnWidth] column
-  // might stop in between. Every column takes a part of the missing width that
-  // is proportional to how far it can grow, so none of them exceeds its limit.
+  // might stop in between.
   //
   // Columns with a flex factor grow first. They are the ones that are meant to
   // take extra width, which leaves the other columns at the width of their own
@@ -1384,44 +1394,29 @@ class RenderTable extends RenderBox {
     List<double?> flexes,
     double containerWidth,
   ) {
-    final growths = Float64List(span.colSpan);
-    var spanWidth = 0.0;
-    var flexGrowth = 0.0; // sum of the growths of any column that has a flex
-    var unflexedGrowth = 0.0; // sum of the growths of any column that has null flex
+    final limits = Float64List(span.colSpan);
+    final flexLimits = Float64List(span.colSpan);
+    var canGrow = false;
     for (var i = 0; i < span.colSpan; i += 1) {
       final int x = span.x + i;
       final TableColumnWidth columnWidth = _columnWidths[x] ?? defaultColumnWidth;
       final double limit = columnWidth.maxIntrinsicWidth(span.cells, containerWidth);
       assert(limit.isFinite);
-      growths[i] = math.max(0.0, limit - widths[x]);
-      spanWidth += widths[x];
-      if (flexes[x] != null) {
-        flexGrowth += growths[i];
-      } else {
-        unflexedGrowth += growths[i];
-      }
+      limits[i] = math.max(limit, widths[x]);
+      flexLimits[i] = flexes[x] != null ? limits[i] : widths[x];
+      canGrow = canGrow || limits[i] > widths[x];
     }
     // Not every cell supports intrinsic dimensions, so the cells must not be
     // measured if none of the columns depends on them.
-    if (flexGrowth + unflexedGrowth <= 0.0) {
+    if (!canGrow) {
       return;
     }
     var idealSpanWidth = 0.0;
     for (final RenderBox cell in span.cells) {
       idealSpanWidth = math.max(idealSpanWidth, cell.getMaxIntrinsicWidth(double.infinity));
     }
-    final double missingWidth = idealSpanWidth - spanWidth;
-    if (missingWidth <= 0.0) {
-      return;
-    }
-    final double flexPart = flexGrowth > 0.0 ? math.min(missingWidth / flexGrowth, 1.0) : 0.0;
-    final double unflexedPart = unflexedGrowth > 0.0
-        ? clampDouble((missingWidth - flexGrowth) / unflexedGrowth, 0.0, 1.0)
-        : 0.0;
-    for (var i = 0; i < span.colSpan; i += 1) {
-      final int x = span.x + i;
-      widths[x] += growths[i] * (flexes[x] != null ? flexPart : unflexedPart);
-    }
+    _growColumnsTo(idealSpanWidth, span, widths, flexLimits);
+    _growColumnsTo(idealSpanWidth, span, widths, limits);
   }
 
   // Grows the minimum widths of the columns that `span` covers, so that the
@@ -1437,31 +1432,73 @@ class RenderTable extends RenderBox {
     List<double> widths,
     double containerWidth,
   ) {
-    final growths = Float64List(span.colSpan);
-    var spanWidth = 0.0;
-    var totalGrowth = 0.0;
+    final limits = Float64List(span.colSpan);
+    var canGrow = false;
     for (var i = 0; i < span.colSpan; i += 1) {
       final int x = span.x + i;
       final TableColumnWidth columnWidth = _columnWidths[x] ?? defaultColumnWidth;
       final double limit = columnWidth.minIntrinsicWidth(span.cells, containerWidth);
       assert(limit.isFinite);
-      growths[i] = math.max(0.0, math.min(limit, widths[x]) - minWidths[x]);
-      spanWidth += minWidths[x];
-      totalGrowth += growths[i];
+      limits[i] = math.max(math.min(limit, widths[x]), minWidths[x]);
+      canGrow = canGrow || limits[i] > minWidths[x];
     }
     // As in [_growWidthsToFit], only measure the cells if it makes a difference.
-    if (totalGrowth <= 0.0) {
+    if (!canGrow) {
       return;
     }
     var minSpanWidth = 0.0;
     for (final RenderBox cell in span.cells) {
       minSpanWidth = math.max(minSpanWidth, cell.getMinIntrinsicWidth(double.infinity));
     }
-    final double part = clampDouble((minSpanWidth - spanWidth) / totalGrowth, 0.0, 1.0);
+    _growColumnsTo(minSpanWidth, span, minWidths, limits);
+  }
+
+  // Grows `widths` until the columns that `span` covers are `spanWidth` wide
+  // together, or all of them have reached their limit.
+  //
+  // `limits` has an entry for every covered column, which is at least the
+  // current width of the column. Every column takes a part of the missing width
+  // that is proportional to how far it can grow, so none exceeds its limit.
+  void _growColumnsTo(
+    double spanWidth,
+    _ColumnSpan span,
+    List<double> widths,
+    List<double> limits,
+  ) {
+    // Adds up the widths in the same order as the layout does for the cell.
+    double missingWidth() {
+      var width = 0.0;
+      for (var i = 0; i < span.colSpan; i += 1) {
+        width += widths[span.x + i];
+      }
+      return spanWidth - width;
+    }
+
+    var totalGrowth = 0.0;
+    for (var i = 0; i < span.colSpan; i += 1) {
+      totalGrowth += limits[i] - widths[span.x + i];
+    }
+    final double missing = missingWidth();
+    if (missing <= 0.0 || totalGrowth <= 0.0) {
+      return;
+    }
+    final double part = math.min(missing / totalGrowth, 1.0);
     for (var i = 0; i < span.colSpan; i += 1) {
       final int x = span.x + i;
-      // The rounding must not push the minimum width past the ideal width.
-      minWidths[x] = math.min(minWidths[x] + growths[i] * part, widths[x]);
+      widths[x] = math.min(widths[x] + (limits[i] - widths[x]) * part, limits[i]);
+    }
+    // Rounding errors can leave the columns slightly too narrow, which is enough
+    // for a text to wrap, so add what is still missing.
+    var i = 0;
+    double rest = missingWidth();
+    while (rest > 0.0 && i < span.colSpan) {
+      final int x = span.x + i;
+      if (widths[x] < limits[i]) {
+        widths[x] = math.min(widths[x] + rest, limits[i]);
+        rest = missingWidth();
+      } else {
+        i += 1;
+      }
     }
   }
 
@@ -1834,15 +1871,16 @@ class RenderTable extends RenderBox {
           columnStartPositions[x] = columnStartPositions[x + 1] + widths[x + 1];
         }
         _columnLefts = columnStartPositions.reversed;
-        _tableWidth = columnStartPositions.first + widths.first;
       case TextDirection.ltr:
         columnStartPositions[0] = 0.0;
         for (var x = 1; x < columns; x += 1) {
           columnStartPositions[x] = columnStartPositions[x - 1] + widths[x - 1];
         }
         _columnLefts = columnStartPositions;
-        _tableWidth = columnStartPositions.last + widths.last;
     }
+    // Added up in the same order as in [computeDryLayout], whatever the text
+    // direction is, so that rounding errors do not lead to different widths.
+    _tableWidth = widths.fold(0.0, (double a, double b) => a + b);
     _rowTops.clear();
     _baselineDistance = null;
 

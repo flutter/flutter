@@ -1393,6 +1393,53 @@ void main() {
       }
     });
 
+    test('colSpan fits the cell despite rounding errors', () {
+      for (final (double first, double second) in const <(double, double)>[
+        (20.0, 100.0),
+        (10.0, 70.0),
+        (30.0, 110.0),
+        (70.0, 90.0),
+      ]) {
+        final reason = '$first, $second';
+        RenderTable tableWithCells(RenderBox spanningCell) {
+          return tableWithColSpan(spanningCell, const <TableColumnWidth>[
+              IntrinsicColumnWidth(),
+              IntrinsicColumnWidth(),
+            ])
+            ..setChild(0, 1, sizedBox(first, 20.0))
+            ..setChild(1, 1, sizedBox(second, 20.0));
+        }
+
+        // The cell would need a second line if it was any narrower.
+        final RenderBox wrapping = wrappingCell(2);
+        layoutColumns(tableWithCells(wrapping), const BoxConstraints());
+        expect(wrapping.size.width, greaterThanOrEqualTo(200.0), reason: reason);
+        expect(wrapping.size.height, 20.0, reason: reason);
+
+        // The same applies to the minimum width.
+        final RenderBox fixed = sizedBox(200.0, 20.0);
+        layoutColumns(tableWithCells(fixed), const BoxConstraints(maxWidth: 100.0));
+        expect(fixed.size.width, greaterThanOrEqualTo(200.0), reason: reason);
+      }
+    });
+
+    test('colSpan leads to the same table width in both text directions', () {
+      for (final TextDirection textDirection in TextDirection.values) {
+        final RenderTable table = tableWithColSpan(sizedBox(300.0, 20.0), const <TableColumnWidth>[
+          IntrinsicColumnWidth(),
+          IntrinsicColumnWidth(),
+          IntrinsicColumnWidth(),
+        ]);
+        table.textDirection = textDirection;
+        table.setChild(1, 1, sizedBox(100.0, 20.0));
+        table.setChild(2, 1, sizedBox(100.0, 20.0));
+
+        // This also compares the width to the one of the dry layout.
+        layoutColumns(table, const BoxConstraints());
+        expect(table.size.width, 400.0, reason: '$textDirection');
+      }
+    });
+
     test('colSpan grows columns with a flex factor first', () {
       for (final columnWidths in const <List<TableColumnWidth>>[
         <TableColumnWidth>[IntrinsicColumnWidth(flex: 1.0), IntrinsicColumnWidth()],
@@ -1432,6 +1479,25 @@ void main() {
         expect(layoutColumns(table, const BoxConstraints(minWidth: 3000.0))[flexColumn], 2950.0);
         expect(layoutColumns(table, const BoxConstraints(minWidth: 1000.0))[flexColumn], 950.0);
         expect(table.size.width, 2000.0);
+      }
+    });
+
+    test('colSpan grows the other columns if a flex column has reached its limit', () {
+      // The first column has a flex factor, but it depends on its cells, even if
+      // these and the spanning cell both reach its limit.
+      for (final cellWidth in const <double>[99.0, 100.0, 101.0]) {
+        final RenderTable table = tableWithColSpan(sizedBox(300.0, 20.0), const <TableColumnWidth>[
+          MinColumnWidth(IntrinsicColumnWidth(flex: 1.0), FixedColumnWidth(100.0)),
+          IntrinsicColumnWidth(),
+          FlexColumnWidth(),
+        ]);
+        table.setChild(0, 1, sizedBox(cellWidth, 20.0));
+
+        expect(layoutColumns(table, const BoxConstraints(maxWidth: 300.0)), <double>[
+          100.0,
+          200.0,
+          0.0,
+        ], reason: '$cellWidth');
       }
     });
 
