@@ -6719,13 +6719,27 @@ class _UpdateTextSelectionAction<T extends DirectionalCaretMovementIntent>
 
   @override
   Object? invoke(T intent, [BuildContext? context]) {
+    final BuildContext? actionContext = context ?? state._editableKey.currentContext;
+    if (actionContext == null || !actionContext.mounted) {
+      return null;
+    }
+    if (state._verticalSelectionUpdateAction.deferFollowingMovement(() {
+      if (!actionContext.mounted || !isActionEnabled) {
+        return false;
+      }
+      invoke(intent, actionContext);
+      return true;
+    })) {
+      return null;
+    }
+
     final TextSelection selection = state._value.selection;
     assert(selection.isValid);
 
     final bool collapseSelection = intent.collapseSelection || !state.widget.selectionEnabled;
     if (!selection.isCollapsed && !ignoreNonCollapsedSelection && collapseSelection) {
       return Actions.invoke(
-        context!,
+        actionContext,
         UpdateSelectionIntent(
           state._value,
           TextSelection.collapsed(offset: intent.forward ? selection.end : selection.start),
@@ -6771,7 +6785,7 @@ class _UpdateTextSelectionAction<T extends DirectionalCaretMovementIntent>
         ? TextSelection.fromPosition(selection.base)
         : newSelection;
     return Actions.invoke(
-      context!,
+      actionContext,
       UpdateSelectionIntent(state._value, newRange, SelectionChangedCause.keyboard),
     );
   }
@@ -6794,7 +6808,17 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
 
   VerticalCaretMovementRun? _verticalMovementRun;
   TextSelection? _runSelection;
-  List<(T, BuildContext)>? _pendingMovements;
+  List<bool Function()>? _pendingMovements;
+
+  // Keep subsequent horizontal and vertical caret movements in input order.
+  bool deferFollowingMovement(bool Function() movement) {
+    final List<bool Function()>? pending = _pendingMovements;
+    if (pending == null) {
+      return false;
+    }
+    pending.add(movement);
+    return true;
+  }
 
   void cancelPendingMovements() {
     _pendingMovements = null;
@@ -6824,6 +6848,19 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
   void invoke(T intent, [BuildContext? context]) {
     assert(state._value.selection.isValid);
 
+    final BuildContext? actionContext = context ?? state._editableKey.currentContext;
+    if (actionContext == null || !actionContext.mounted) {
+      return;
+    }
+
+    bool replay() {
+      if (!actionContext.mounted || !isActionEnabled) {
+        return false;
+      }
+      invoke(intent, actionContext);
+      return true;
+    }
+
     final TextEditingValue value = state._value;
     final TextEditingValue layoutValue = state._textEditingValueforTextLayoutMetrics;
     if (_pendingMovements != null ||
@@ -6831,11 +6868,10 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
         value.composing != layoutValue.composing) {
       // Wait until the layout reflects the latest text. Consecutive navigation
       // intents received before the frame must be applied in order.
-      if (_pendingMovements case final List<(T, BuildContext)> pending) {
-        pending.add((intent, context!));
+      if (deferFollowingMovement(replay)) {
         return;
       }
-      final pending = <(T, BuildContext)>[(intent, context!)];
+      final pending = <bool Function()>[replay];
       _pendingMovements = pending;
       SchedulerBinding.instance.addPostFrameCallback((Duration _) {
         if (!identical(_pendingMovements, pending)) {
@@ -6845,15 +6881,14 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
         if (!state.mounted || !state._hasFocus) {
           return;
         }
-        for (final (T movement, BuildContext movementContext) in pending) {
-          if (!movementContext.mounted || !isActionEnabled) {
-            return;
-          }
+        for (final movement in pending) {
           final TextEditingValue currentValue = state._value;
           if (currentValue.text != value.text || currentValue.composing != value.composing) {
             return;
           }
-          invoke(movement, movementContext);
+          if (!movement()) {
+            return;
+          }
         }
       }, debugLabel: 'EditableText.verticalSelection');
       SchedulerBinding.instance.ensureVisualUpdate();
@@ -6885,7 +6920,7 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
         : value.selection.extendTo(newExtent);
 
     Actions.invoke(
-      context!,
+      actionContext,
       UpdateSelectionIntent(value, newSelection, SelectionChangedCause.keyboard),
     );
     if (state._value.selection == newSelection) {

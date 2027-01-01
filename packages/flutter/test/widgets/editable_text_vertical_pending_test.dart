@@ -2,8 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
-import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> pumpEditableText(
@@ -12,7 +12,7 @@ Future<void> pumpEditableText(
   int? maxLines,
   ValueChanged<String>? onChanged,
 }) async {
-  final FocusNode focusNode = FocusNode();
+  final focusNode = FocusNode();
   addTearDown(focusNode.dispose);
   await tester.pumpWidget(
     TestWidgetsApp(
@@ -41,13 +41,13 @@ void main() {
   testWidgets('vertical movement preserves text entered since the previous frame', (
     WidgetTester tester,
   ) async {
-    final TextEditingController controller = TextEditingController(text: 'first\nsecond\nthird');
+    final controller = TextEditingController(text: 'first\nsecond\nthird');
     addTearDown(controller.dispose);
-    final List<String> changes = <String>[];
+    final changes = <String>[];
     await pumpEditableText(tester, controller, onChanged: changes.add);
-    const String updated = 'first\nsecond\nthirdX';
+    const updated = 'first\nsecond\nthirdX';
     tester.testTextInput.updateEditingValue(
-      TextEditingValue(
+      const TextEditingValue(
         text: updated,
         selection: TextSelection.collapsed(offset: updated.length),
       ),
@@ -62,7 +62,7 @@ void main() {
   }, variant: TargetPlatformVariant.all());
 
   testWidgets('vertical movement does not restore deleted text', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(text: 'first\nsecondX');
+    final controller = TextEditingController(text: 'first\nsecondX');
     addTearDown(controller.dispose);
     await pumpEditableText(tester, controller);
     tester.testTextInput.updateEditingValue(
@@ -78,12 +78,12 @@ void main() {
   testWidgets(
     'page navigation preserves an edit before layout',
     (WidgetTester tester) async {
-      final TextEditingController controller = TextEditingController(text: 'first\nsecond\nthird');
+      final controller = TextEditingController(text: 'first\nsecond\nthird');
       addTearDown(controller.dispose);
       await pumpEditableText(tester, controller, maxLines: 2);
-      const String updated = 'first\nsecond\nthirdX';
+      const updated = 'first\nsecond\nthirdX';
       tester.testTextInput.updateEditingValue(
-        TextEditingValue(
+        const TextEditingValue(
           text: updated,
           selection: TextSelection.collapsed(offset: updated.length),
         ),
@@ -107,7 +107,7 @@ void main() {
   );
 
   testWidgets('a newer edit supersedes pending navigation', (WidgetTester tester) async {
-    final TextEditingController controller = TextEditingController(text: 'first\nsecond');
+    final controller = TextEditingController(text: 'first\nsecond');
     addTearDown(controller.dispose);
     await pumpEditableText(tester, controller);
     tester.testTextInput.updateEditingValue(
@@ -117,7 +117,7 @@ void main() {
       ),
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
-    const TextEditingValue newer = TextEditingValue(
+    const newer = TextEditingValue(
       text: 'first\nsecondXY',
       selection: TextSelection.collapsed(offset: 14),
     );
@@ -129,10 +129,10 @@ void main() {
   testWidgets('pending vertical movement does not affect a removed field', (
     WidgetTester tester,
   ) async {
-    final TextEditingController controller = TextEditingController(text: 'first\nsecond');
+    final controller = TextEditingController(text: 'first\nsecond');
     addTearDown(controller.dispose);
     await pumpEditableText(tester, controller);
-    const TextEditingValue updated = TextEditingValue(
+    const updated = TextEditingValue(
       text: 'first\nsecondX',
       selection: TextSelection.collapsed(offset: 13),
     );
@@ -143,4 +143,84 @@ void main() {
     expect(controller.value, updated);
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.all());
+
+  testWidgets('mixed vertical and horizontal navigation preserves input order', (
+    WidgetTester tester,
+  ) async {
+    final controller = TextEditingController(text: 'abcd\nef\nijk');
+    addTearDown(controller.dispose);
+    await pumpEditableText(tester, controller);
+
+    Future<TextSelection> navigate(
+      List<LogicalKeyboardKey> keys, {
+      required bool pumpAfterEdit,
+    }) async {
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'abcd\nef\nijk',
+          selection: TextSelection.collapsed(offset: 11),
+        ),
+      );
+      await tester.pump();
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: 'abcd\nef\nijkl',
+          selection: TextSelection.collapsed(offset: 12),
+        ),
+      );
+      if (pumpAfterEdit) {
+        await tester.pump();
+      }
+      for (final key in keys) {
+        if (key == LogicalKeyboardKey.arrowLeft) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyEvent(key);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        } else {
+          await tester.sendKeyEvent(key);
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(controller.text, 'abcd\nef\nijkl');
+      return controller.selection;
+    }
+
+    const LogicalKeyboardKey up = LogicalKeyboardKey.arrowUp;
+    const LogicalKeyboardKey left = LogicalKeyboardKey.arrowLeft;
+    for (final keys in <List<LogicalKeyboardKey>>[
+      <LogicalKeyboardKey>[up, left],
+      <LogicalKeyboardKey>[up, left, up],
+      <LogicalKeyboardKey>[left, up],
+    ]) {
+      final TextSelection control = await navigate(keys, pumpAfterEdit: true);
+      if (keys.length == 2 && keys.first == up) {
+        expect(control.textInside(controller.text), 'f');
+      }
+      expect(await navigate(keys, pumpAfterEdit: false), control, reason: '$keys');
+    }
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.windows}));
+
+  testWidgets('a newer edit also supersedes pending mixed navigation', (WidgetTester tester) async {
+    final controller = TextEditingController(text: 'abcd\nef\nijk');
+    addTearDown(controller.dispose);
+    await pumpEditableText(tester, controller);
+    tester.testTextInput.updateEditingValue(
+      const TextEditingValue(
+        text: 'abcd\nef\nijkl',
+        selection: TextSelection.collapsed(offset: 12),
+      ),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    const newer = TextEditingValue(
+      text: 'abcd\nef\nijklm',
+      selection: TextSelection.collapsed(offset: 13),
+    );
+    tester.testTextInput.updateEditingValue(newer);
+    await tester.pumpAndSettle();
+    expect(controller.value, newer);
+  }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.windows}));
 }
