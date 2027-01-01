@@ -3487,6 +3487,7 @@ class EditableTextState extends State<EditableText>
   void didUpdateWidget(EditableText oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.controller != oldWidget.controller) {
+      _verticalSelectionUpdateAction.cancelPendingMovements();
       oldWidget.controller.removeListener(_didChangeTextEditingValue);
       widget.controller.addListener(_didChangeTextEditingValue);
       _updateRemoteEditingValueIfNeeded();
@@ -5015,6 +5016,7 @@ class EditableTextState extends State<EditableText>
         _handleSelectionChanged(updatedSelection, null);
       }
     } else {
+      _verticalSelectionUpdateAction.cancelPendingMovements();
       WidgetsBinding.instance.removeObserver(this);
       setState(() {
         _currentPromptRectRange = null;
@@ -6717,13 +6719,27 @@ class _UpdateTextSelectionAction<T extends DirectionalCaretMovementIntent>
 
   @override
   Object? invoke(T intent, [BuildContext? context]) {
+    final BuildContext? actionContext = context ?? state._editableKey.currentContext;
+    if (actionContext == null || !actionContext.mounted) {
+      return null;
+    }
+    if (state._verticalSelectionUpdateAction.deferFollowingMovement(() {
+      if (!actionContext.mounted || !isActionEnabled) {
+        return false;
+      }
+      invoke(intent, actionContext);
+      return true;
+    })) {
+      return null;
+    }
+
     final TextSelection selection = state._value.selection;
     assert(selection.isValid);
 
     final bool collapseSelection = intent.collapseSelection || !state.widget.selectionEnabled;
     if (!selection.isCollapsed && !ignoreNonCollapsedSelection && collapseSelection) {
       return Actions.invoke(
-        context!,
+        actionContext,
         UpdateSelectionIntent(
           state._value,
           TextSelection.collapsed(offset: intent.forward ? selection.end : selection.start),
@@ -6769,7 +6785,7 @@ class _UpdateTextSelectionAction<T extends DirectionalCaretMovementIntent>
         ? TextSelection.fromPosition(selection.base)
         : newSelection;
     return Actions.invoke(
-      context!,
+      actionContext,
       UpdateSelectionIntent(state._value, newRange, SelectionChangedCause.keyboard),
     );
   }
@@ -6792,8 +6808,24 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
 
   VerticalCaretMovementRun? _verticalMovementRun;
   TextSelection? _runSelection;
+  List<bool Function()>? _pendingMovements;
+
+  // Keep subsequent horizontal and vertical caret movements in input order.
+  bool deferFollowingMovement(bool Function() movement) {
+    final List<bool Function()>? pending = _pendingMovements;
+    if (pending == null) {
+      return false;
+    }
+    pending.add(movement);
+    return true;
+  }
+
+  void cancelPendingMovements() {
+    _pendingMovements = null;
+  }
 
   void stopCurrentVerticalRunIfSelectionChanges() {
+    cancelPendingMovements();
     final TextSelection? runSelection = _runSelection;
     if (runSelection == null) {
       assert(_verticalMovementRun == null);
@@ -6816,12 +6848,54 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
   void invoke(T intent, [BuildContext? context]) {
     assert(state._value.selection.isValid);
 
-    final bool collapseSelection = intent.collapseSelection || !state.widget.selectionEnabled;
-    final TextEditingValue value = state._textEditingValueforTextLayoutMetrics;
-    if (!value.selection.isValid) {
+    final BuildContext? actionContext = context ?? state._editableKey.currentContext;
+    if (actionContext == null || !actionContext.mounted) {
       return;
     }
 
+    bool replay() {
+      if (!actionContext.mounted || !isActionEnabled) {
+        return false;
+      }
+      invoke(intent, actionContext);
+      return true;
+    }
+
+    final TextEditingValue value = state._value;
+    final TextEditingValue layoutValue = state._textEditingValueforTextLayoutMetrics;
+    if (_pendingMovements != null ||
+        value.text != layoutValue.text ||
+        value.composing != layoutValue.composing) {
+      // Wait until the layout reflects the latest text. Consecutive navigation
+      // intents received before the frame must be applied in order.
+      if (deferFollowingMovement(replay)) {
+        return;
+      }
+      final pending = <bool Function()>[replay];
+      _pendingMovements = pending;
+      SchedulerBinding.instance.addPostFrameCallback((Duration _) {
+        if (!identical(_pendingMovements, pending)) {
+          return;
+        }
+        _pendingMovements = null;
+        if (!state.mounted || !state._hasFocus) {
+          return;
+        }
+        for (final movement in pending) {
+          final TextEditingValue currentValue = state._value;
+          if (currentValue.text != value.text || currentValue.composing != value.composing) {
+            return;
+          }
+          if (!movement()) {
+            return;
+          }
+        }
+      }, debugLabel: 'EditableText.verticalSelection');
+      SchedulerBinding.instance.ensureVisualUpdate();
+      return;
+    }
+
+    final bool collapseSelection = intent.collapseSelection || !state.widget.selectionEnabled;
     if (_verticalMovementRun?.isValid == false) {
       _verticalMovementRun = null;
       _runSelection = null;
@@ -6829,7 +6903,7 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
 
     final VerticalCaretMovementRun currentRun =
         _verticalMovementRun ??
-        state.renderEditable.startVerticalCaretMovement(state.renderEditable.selection!.extent);
+        state.renderEditable.startVerticalCaretMovement(value.selection.extent);
 
     final bool shouldMove = intent is ExtendSelectionVerticallyToAdjacentPageIntent
         ? currentRun.moveByOffset((intent.forward ? 1.0 : -1.0) * state.renderEditable.size.height)
@@ -6846,7 +6920,7 @@ class _UpdateTextSelectionVerticallyAction<T extends DirectionalCaretMovementInt
         : value.selection.extendTo(newExtent);
 
     Actions.invoke(
-      context!,
+      actionContext,
       UpdateSelectionIntent(value, newSelection, SelectionChangedCause.keyboard),
     );
     if (state._value.selection == newSelection) {
