@@ -199,7 +199,9 @@ bool TextInputModel::Delete() {
   return false;
 }
 
-bool TextInputModel::DeleteSurrounding(int offset_from_cursor, int count) {
+bool TextInputModel::DeleteSurrounding(int offset_from_cursor,
+                                       int count,
+                                       TextRange* deleted_range) {
   size_t max_pos = editable_range().end();
   size_t start = selection_.extent();
   if (offset_from_cursor < 0) {
@@ -229,6 +231,9 @@ bool TextInputModel::DeleteSurrounding(int offset_from_cursor, int count) {
     return false;
   }
 
+  if (deleted_range != nullptr) {
+    *deleted_range = TextRange(start, end);
+  }
   auto deleted_length = end - start;
   text_.erase(start, deleted_length);
 

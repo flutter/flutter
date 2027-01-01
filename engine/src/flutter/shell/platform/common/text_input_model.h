@@ -132,8 +132,11 @@ class TextInputModel {
   // operation. When composing is active, deletions are restricted to the
   // composing range.
   //
-  // Returns true if any deletion actually occurred.
-  bool DeleteSurrounding(int offset_from_cursor, int count);
+  // Returns true if any deletion actually occurred. On success, |deleted_range|
+  // receives the half-open UTF-16 range in the original text if supplied.
+  bool DeleteSurrounding(int offset_from_cursor,
+                         int count,
+                         TextRange* deleted_range = nullptr);
 
   // Deletes either the selection, or one character behind the cursor.
   //

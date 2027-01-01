@@ -227,11 +227,10 @@ static gboolean im_delete_surrounding_cb(FlTextInputHandler* self,
                                          gint offset,
                                          gint n_chars) {
   std::string text_before_change = self->text_model->GetText();
-  if (self->text_model->DeleteSurrounding(offset, n_chars)) {
+  flutter::TextRange deleted_range(0);
+  if (self->text_model->DeleteSurrounding(offset, n_chars, &deleted_range)) {
     if (self->enable_delta_model) {
-      flutter::TextEditingDelta delta = flutter::TextEditingDelta(
-          text_before_change, self->text_model->composing_range(),
-          self->text_model->GetText());
+      flutter::TextEditingDelta delta(text_before_change, deleted_range, "");
       update_editing_state_with_delta(self, &delta);
     } else {
       update_editing_state(self);
