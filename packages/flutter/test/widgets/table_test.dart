@@ -1708,6 +1708,86 @@ void main() {
       expect(find.text('Tall Cell'), findsOneWidget);
     });
 
+    testWidgets('colSpan shares the cell width between IntrinsicColumnWidth columns', (
+      WidgetTester tester,
+    ) async {
+      // Regression test for https://github.com/flutter/flutter/issues/192847.
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: IntrinsicWidth(
+              child: Table(
+                defaultColumnWidth: const IntrinsicColumnWidth(),
+                children: const <TableRow>[
+                  TableRow(
+                    children: <Widget>[
+                      TableCell(colSpan: 2, child: SizedBox(width: 300.0, height: 20.0)),
+                      TableCell.none,
+                    ],
+                  ),
+                  TableRow(
+                    children: <Widget>[
+                      SizedBox(width: 50.0, height: 20.0),
+                      SizedBox(width: 50.0, height: 20.0),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.getSize(find.byType(Table)), const Size(300.0, 40.0));
+    });
+
+    testWidgets('colSpan does not measure the cell if it covers a FlexColumnWidth column', (
+      WidgetTester tester,
+    ) async {
+      // A LayoutBuilder does not support intrinsic dimensions.
+      for (final columnWidths in const <Map<int, TableColumnWidth>>[
+        <int, TableColumnWidth>{0: FlexColumnWidth(), 1: FlexColumnWidth()},
+        <int, TableColumnWidth>{0: FlexColumnWidth(), 1: IntrinsicColumnWidth()},
+        <int, TableColumnWidth>{0: IntrinsicColumnWidth(), 1: FlexColumnWidth()},
+      ]) {
+        late double cellWidth;
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: Table(
+              columnWidths: columnWidths,
+              children: <TableRow>[
+                TableRow(
+                  children: <Widget>[
+                    TableCell(
+                      colSpan: 2,
+                      child: LayoutBuilder(
+                        builder: (BuildContext context, BoxConstraints constraints) {
+                          cellWidth = constraints.maxWidth;
+                          return const SizedBox(height: 20.0);
+                        },
+                      ),
+                    ),
+                    TableCell.none,
+                  ],
+                ),
+                const TableRow(
+                  children: <Widget>[
+                    SizedBox(width: 50.0, height: 20.0),
+                    SizedBox(width: 50.0, height: 20.0),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+
+        expect(tester.takeException(), isNull, reason: '$columnWidths');
+        expect(cellWidth, 800.0, reason: '$columnWidths');
+      }
+    });
+
     testWidgets('TableCell colSpan and rowSpan assertions', (WidgetTester tester) async {
       expect(() => TableCell(colSpan: 0, child: Container()), throwsAssertionError);
 
