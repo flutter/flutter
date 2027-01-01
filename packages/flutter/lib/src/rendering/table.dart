@@ -1489,6 +1489,9 @@ class RenderTable extends RenderBox {
     }
     // Rounding errors can leave the columns slightly too narrow, which is enough
     // for a text to wrap, so add what is still missing.
+    //
+    // This always terminates: `rest` is at least one rounding step of the combined
+    // width, and no column is wider than that, so adding it makes a difference.
     var i = 0;
     double rest = missingWidth();
     while (rest > 0.0 && i < span.colSpan) {
