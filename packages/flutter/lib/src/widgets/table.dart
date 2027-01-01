@@ -555,14 +555,17 @@ class TableCell extends StatelessWidget {
   /// the corresponding number of [TableCell.none] in the same row to fill the
   /// remaining covered columns and maintain the table's grid structure.
   ///
-  /// The cell is laid out at the combined width of the columns it covers. The
-  /// column widths themselves are still computed one column at a time, and the
-  /// cell counts as part of the column it starts in. A [TableColumnWidth] that
-  /// depends on the cells of its column, such as [IntrinsicColumnWidth],
-  /// therefore sizes that column to fit the whole cell instead of sharing its
-  /// width between the columns it covers. Columns whose width does not depend
-  /// on their cells, such as [FixedColumnWidth] or [FlexColumnWidth], are not
-  /// affected.
+  /// The cell is laid out at the combined width of the columns it covers. These
+  /// columns are first sized to fit their other cells. If that is not wide
+  /// enough for the cell, the columns whose width depends on their cells, such
+  /// as [IntrinsicColumnWidth], grow and share the missing width between them.
+  /// Columns that have a flex factor grow first. This measures the cell, so it
+  /// has to support intrinsic dimensions. Columns whose width does not depend on
+  /// their cells, such as [FixedColumnWidth], are not affected.
+  ///
+  /// If the cell covers a column that only takes a part of the remaining width
+  /// of the table, such as [FlexColumnWidth], the cell relies on that width and
+  /// the other columns do not grow, unless the width of the table is unbounded.
   final int colSpan;
 
   /// The number of rows this cell should span.

@@ -1169,27 +1169,432 @@ void main() {
       expect(table.getMinIntrinsicHeight(100.0), equals(100.0));
     });
 
-    test('colSpan attributes the cell width to the column it starts in', () {
-      // Documents a known limitation: TableColumnWidth is handed the cells of a
-      // single column at a time, so an IntrinsicColumnWidth column that a
-      // spanning cell starts in is sized to the whole span. The table therefore
-      // reports 350 (300 + 50) where 300 would be enough.
-      // See the TODO on RenderTable.computeMinIntrinsicWidth.
+    // A table with a cell that spans the first two columns in its first row, and
+    // a cell in every column of its second row, each of which is 50 wide.
+    RenderTable tableWithColSpan(RenderBox spanningCell, List<TableColumnWidth> columnWidths) {
       final table = RenderTable(
         textDirection: TextDirection.ltr,
-        columns: 2,
+        columns: columnWidths.length,
+        rows: 2,
+        columnWidths: columnWidths.asMap(),
+      );
+      spanningCell.parentData = TableCellParentData()..colSpan = 2;
+      table.setChild(0, 0, spanningCell);
+      for (var x = 0; x < columnWidths.length; x += 1) {
+        table.setChild(x, 1, sizedBox(50.0, 20.0));
+      }
+      return table;
+    }
+
+    // A cell that is `count` * 100 wide, and can shrink to a width of 100.
+    RenderBox wrappingCell(int count) {
+      return RenderWrap(
+        textDirection: TextDirection.ltr,
+        children: <RenderBox>[for (var i = 0; i < count; i += 1) sizedBox(100.0, 20.0)],
+      );
+    }
+
+    // Lays out `table` without the constraints of the test surface, and returns
+    // the widths of its columns.
+    List<double> layoutColumns(RenderTable table, BoxConstraints constraints) {
+      table.layout(constraints, parentUsesSize: true);
+      expect(table.getDryLayout(constraints), table.size);
+      return <double>[for (final RenderBox cell in table.row(1)) cell.size.width];
+    }
+
+    test('colSpan shares the cell width between the columns it covers', () {
+      // Regression test for https://github.com/flutter/flutter/issues/192847.
+      final RenderBox spanningCell = sizedBox(300.0, 20.0);
+      final RenderTable table = tableWithColSpan(spanningCell, const <TableColumnWidth>[
+        IntrinsicColumnWidth(),
+        IntrinsicColumnWidth(),
+      ]);
+
+      expect(table.getMinIntrinsicWidth(double.infinity), 300.0);
+      expect(table.getMaxIntrinsicWidth(double.infinity), 300.0);
+      expect(layoutColumns(table, const BoxConstraints()), <double>[150.0, 150.0]);
+      expect(table.size, const Size(300.0, 40.0));
+      expect(spanningCell.size.width, 300.0);
+
+      // The minimum width of the table is distributed after the columns fit the
+      // cell.
+      expect(layoutColumns(table, const BoxConstraints(minWidth: 200.0)), <double>[150.0, 150.0]);
+      expect(layoutColumns(table, const BoxConstraints(minWidth: 400.0)), <double>[200.0, 200.0]);
+    });
+
+    test('colSpan fits all cells that span the same columns', () {
+      final RenderTable table = tableWithColSpan(sizedBox(300.0, 20.0), const <TableColumnWidth>[
+        IntrinsicColumnWidth(),
+        IntrinsicColumnWidth(),
+      ]);
+      table.rows = 3;
+      final RenderBox wrapping = wrappingCell(4);
+      wrapping.parentData = TableCellParentData()..colSpan = 2;
+      table.setChild(0, 2, wrapping);
+
+      // The ideal width comes from the wrapping cell, the minimum width from the
+      // other one.
+      expect(table.getMaxIntrinsicWidth(double.infinity), 400.0);
+      expect(table.getMinIntrinsicWidth(double.infinity), 300.0);
+      expect(layoutColumns(table, const BoxConstraints()), <double>[200.0, 200.0]);
+      expect(layoutColumns(table, const BoxConstraints(maxWidth: 100.0)), <double>[150.0, 150.0]);
+    });
+
+    test('colSpan shares the width of a cell that also has a rowSpan', () {
+      // Row 0: | Span 0-1, rows 0-1 | Cell |
+      // Row 1: |                    |      |
+      // Row 2: | Cell     | Cell    | Cell |
+      //
+      // The slots without a cell have no child at all.
+      final table = RenderTable(
+        textDirection: TextDirection.ltr,
+        columns: 3,
+        rows: 3,
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+      );
+      final RenderBox spanningCell = sizedBox(300.0, 100.0);
+      spanningCell.parentData = TableCellParentData()
+        ..colSpan = 2
+        ..rowSpan = 2;
+      table.setChild(0, 0, spanningCell);
+      table.setChild(2, 0, sizedBox(50.0, 20.0));
+      for (var x = 0; x < 3; x += 1) {
+        table.setChild(x, 2, sizedBox(50.0, 20.0));
+      }
+
+      expect(table.getMaxIntrinsicWidth(double.infinity), 350.0);
+      table.layout(const BoxConstraints(), parentUsesSize: true);
+      expect(table.size, const Size(350.0, 120.0));
+      expect(table.getDryLayout(const BoxConstraints()), table.size);
+      expect(spanningCell.size, const Size(300.0, 100.0));
+      expect(
+        <double>[for (final RenderBox cell in table.row(2)) cell.size.width],
+        <double>[150.0, 150.0, 50.0],
+      );
+    });
+
+    test('colSpan that exceeds the table is cut off at the last column', () {
+      // The layout reports this as an error, see the TableCell tests.
+      for (final (int x, double width) in const <(int, double)>[
+        // The cell covers both columns.
+        (0, 300.0),
+        // The cell only covers the last column, like a cell without a span.
+        (1, 350.0),
+      ]) {
+        final table = RenderTable(
+          textDirection: TextDirection.ltr,
+          columns: 2,
+          rows: 2,
+          defaultColumnWidth: const IntrinsicColumnWidth(),
+        );
+        final RenderBox spanningCell = sizedBox(300.0, 20.0);
+        spanningCell.parentData = TableCellParentData()..colSpan = 3;
+        table.setChild(x, 0, spanningCell);
+        table.setChild(0, 1, sizedBox(50.0, 20.0));
+        table.setChild(1, 1, sizedBox(50.0, 20.0));
+
+        expect(table.getMinIntrinsicWidth(double.infinity), width, reason: 'column $x');
+        expect(table.getMaxIntrinsicWidth(double.infinity), width, reason: 'column $x');
+      }
+    });
+
+    test('colSpan does not grow columns that already fit the cell', () {
+      final RenderTable table = tableWithColSpan(sizedBox(80.0, 20.0), const <TableColumnWidth>[
+        IntrinsicColumnWidth(),
+        IntrinsicColumnWidth(),
+      ]);
+
+      expect(table.getMaxIntrinsicWidth(double.infinity), 100.0);
+      expect(layoutColumns(table, const BoxConstraints()), <double>[50.0, 50.0]);
+    });
+
+    test('colSpan only grows columns whose width depends on their cells', () {
+      for (final (TableColumnWidth first, double firstWidth) in <(TableColumnWidth, double)>[
+        (const FixedColumnWidth(80.0), 80.0),
+        (const FractionColumnWidth(0.1), 100.0),
+      ]) {
+        final RenderTable table = tableWithColSpan(sizedBox(300.0, 20.0), <TableColumnWidth>[
+          first,
+          const IntrinsicColumnWidth(),
+        ]);
+        expect(layoutColumns(table, const BoxConstraints(maxWidth: 1000.0)), <double>[
+          firstWidth,
+          300.0 - firstWidth,
+        ], reason: '$first');
+      }
+
+      final RenderTable fixedTable = tableWithColSpan(
+        sizedBox(300.0, 20.0),
+        const <TableColumnWidth>[FixedColumnWidth(80.0), FixedColumnWidth(60.0)],
+      );
+      expect(fixedTable.getMaxIntrinsicWidth(double.infinity), 140.0);
+      expect(layoutColumns(fixedTable, const BoxConstraints()), <double>[80.0, 60.0]);
+    });
+
+    test('colSpan does not grow a column past the limit of its MinColumnWidth', () {
+      const limited = MinColumnWidth(IntrinsicColumnWidth(), FixedColumnWidth(100.0));
+
+      final RenderTable table = tableWithColSpan(sizedBox(300.0, 20.0), const <TableColumnWidth>[
+        limited,
+        IntrinsicColumnWidth(),
+      ]);
+      final List<double> widths = layoutColumns(table, const BoxConstraints());
+      expect(widths[0], lessThanOrEqualTo(100.0));
+      expect(widths[0] + widths[1], moreOrLessEquals(300.0));
+
+      // Neither of the columns can grow enough to fit the cell.
+      final RenderTable limitedTable = tableWithColSpan(
+        sizedBox(300.0, 20.0),
+        const <TableColumnWidth>[limited, limited],
+      );
+      expect(limitedTable.getMaxIntrinsicWidth(double.infinity), 200.0);
+      expect(layoutColumns(limitedTable, const BoxConstraints()), <double>[100.0, 100.0]);
+    });
+
+    test('colSpan does not grow the minimum width of a column past its limit', () {
+      // The first column can shrink to 0, whatever its cells need.
+      const shrinkable = _ShrinkableColumnWidth(200.0);
+
+      final RenderTable table = tableWithColSpan(wrappingCell(3), const <TableColumnWidth>[
+        shrinkable,
+        FixedColumnWidth(50.0),
+      ]);
+      expect(table.getMaxIntrinsicWidth(double.infinity), 250.0);
+      expect(table.getMinIntrinsicWidth(double.infinity), 50.0);
+      expect(layoutColumns(table, const BoxConstraints(maxWidth: 60.0)), <double>[10.0, 50.0]);
+
+      // The other column has to make room for the minimum width of the cell.
+      final RenderTable intrinsicTable = tableWithColSpan(wrappingCell(3), const <TableColumnWidth>[
+        shrinkable,
+        IntrinsicColumnWidth(),
+      ]);
+      expect(intrinsicTable.getMaxIntrinsicWidth(double.infinity), 300.0);
+      expect(intrinsicTable.getMinIntrinsicWidth(double.infinity), 100.0);
+      expect(layoutColumns(intrinsicTable, const BoxConstraints(maxWidth: 120.0)), <double>[
+        20.0,
+        100.0,
+      ]);
+    });
+
+    test('colSpan does not measure the cell if no column depends on its cells', () {
+      for (final first in const <TableColumnWidth>[
+        FixedColumnWidth(200.0),
+        _ShrinkableColumnWidth(200.0),
+      ]) {
+        final RenderTable table = tableWithColSpan(_RenderNoIntrinsicWidth(), <TableColumnWidth>[
+          first,
+          const FixedColumnWidth(50.0),
+        ]);
+        expect(table.getMaxIntrinsicWidth(double.infinity), 250.0, reason: '$first');
+        expect(layoutColumns(table, const BoxConstraints()), <double>[
+          200.0,
+          50.0,
+        ], reason: '$first');
+      }
+    });
+
+    test('colSpan fits the cell despite rounding errors', () {
+      for (final (double first, double second) in const <(double, double)>[
+        (20.0, 100.0),
+        (10.0, 70.0),
+        (30.0, 110.0),
+        (70.0, 90.0),
+      ]) {
+        final reason = '$first, $second';
+        RenderTable tableWithCells(RenderBox spanningCell) {
+          return tableWithColSpan(spanningCell, const <TableColumnWidth>[
+              IntrinsicColumnWidth(),
+              IntrinsicColumnWidth(),
+            ])
+            ..setChild(0, 1, sizedBox(first, 20.0))
+            ..setChild(1, 1, sizedBox(second, 20.0));
+        }
+
+        // The cell would need a second line if it was any narrower.
+        final RenderBox wrapping = wrappingCell(2);
+        layoutColumns(tableWithCells(wrapping), const BoxConstraints());
+        expect(wrapping.size.width, greaterThanOrEqualTo(200.0), reason: reason);
+        expect(wrapping.size.height, 20.0, reason: reason);
+
+        // The same applies to the minimum width.
+        final RenderBox fixed = sizedBox(200.0, 20.0);
+        layoutColumns(tableWithCells(fixed), const BoxConstraints(maxWidth: 100.0));
+        expect(fixed.size.width, greaterThanOrEqualTo(200.0), reason: reason);
+      }
+    });
+
+    test('colSpan leads to the same table width in both text directions', () {
+      for (final TextDirection textDirection in TextDirection.values) {
+        final RenderTable table = tableWithColSpan(sizedBox(300.0, 20.0), const <TableColumnWidth>[
+          IntrinsicColumnWidth(),
+          IntrinsicColumnWidth(),
+          IntrinsicColumnWidth(),
+        ]);
+        table.textDirection = textDirection;
+        table.setChild(1, 1, sizedBox(100.0, 20.0));
+        table.setChild(2, 1, sizedBox(100.0, 20.0));
+
+        // This also compares the width to the one of the dry layout.
+        layoutColumns(table, const BoxConstraints());
+        expect(table.size.width, 400.0, reason: '$textDirection');
+      }
+    });
+
+    test('colSpan grows columns with a flex factor first', () {
+      for (final columnWidths in const <List<TableColumnWidth>>[
+        <TableColumnWidth>[IntrinsicColumnWidth(flex: 1.0), IntrinsicColumnWidth()],
+        <TableColumnWidth>[IntrinsicColumnWidth(), IntrinsicColumnWidth(flex: 1.0)],
+      ]) {
+        final int flexColumn = columnWidths.indexWhere(
+          (TableColumnWidth width) => width.flex(const <RenderBox>[]) != null,
+        );
+        final RenderTable table = tableWithColSpan(sizedBox(300.0, 20.0), columnWidths);
+        expect(layoutColumns(table, const BoxConstraints())[flexColumn], 250.0);
+        // The flex column also takes the remaining width of the table.
+        expect(layoutColumns(table, const BoxConstraints(maxWidth: 1000.0))[flexColumn], 950.0);
+      }
+    });
+
+    test('colSpan relies on the width of a FlexColumnWidth column that it covers', () {
+      for (final columnWidths in const <List<TableColumnWidth>>[
+        <TableColumnWidth>[FlexColumnWidth(), IntrinsicColumnWidth()],
+        <TableColumnWidth>[IntrinsicColumnWidth(), FlexColumnWidth()],
+      ]) {
+        final int flexColumn = columnWidths.indexWhere(
+          (TableColumnWidth width) => width is FlexColumnWidth,
+        );
+        // The cell wraps, so it must not take the width of the flex column away
+        // even though its ideal width exceeds the width of the table.
+        final RenderTable table = tableWithColSpan(wrappingCell(20), columnWidths);
+        expect(layoutColumns(table, const BoxConstraints(maxWidth: 1000.0))[flexColumn], 950.0);
+
+        // There is no remaining width if the width of the table is unbounded.
+        expect(layoutColumns(table, const BoxConstraints())[flexColumn], 0.0);
+        expect(table.size.width, 2000.0);
+        expect(table.getMaxIntrinsicWidth(double.infinity), 2000.0);
+        expect(table.getMinIntrinsicWidth(double.infinity), 100.0);
+
+        // The flex column fills the minimum width of the table first, and the
+        // other column only grows by what the cell needs on top of that.
+        expect(layoutColumns(table, const BoxConstraints(minWidth: 3000.0))[flexColumn], 2950.0);
+        expect(layoutColumns(table, const BoxConstraints(minWidth: 1000.0))[flexColumn], 950.0);
+        expect(table.size.width, 2000.0);
+      }
+    });
+
+    test('colSpan grows the other columns if a flex column has reached its limit', () {
+      // The first column has a flex factor, but it depends on its cells, even if
+      // these and the spanning cell both reach its limit.
+      for (final cellWidth in const <double>[99.0, 100.0, 101.0]) {
+        final RenderTable table = tableWithColSpan(sizedBox(300.0, 20.0), const <TableColumnWidth>[
+          MinColumnWidth(IntrinsicColumnWidth(flex: 1.0), FixedColumnWidth(100.0)),
+          IntrinsicColumnWidth(),
+          FlexColumnWidth(),
+        ]);
+        table.setChild(0, 1, sizedBox(cellWidth, 20.0));
+
+        expect(layoutColumns(table, const BoxConstraints(maxWidth: 300.0)), <double>[
+          100.0,
+          200.0,
+          0.0,
+        ], reason: '$cellWidth');
+      }
+    });
+
+    test('colSpan does not fit the cell if it only covers some of the flex columns', () {
+      final RenderBox spanningCell = sizedBox(300.0, 20.0);
+      final RenderTable table = tableWithColSpan(spanningCell, const <TableColumnWidth>[
+        IntrinsicColumnWidth(),
+        FlexColumnWidth(),
+        FlexColumnWidth(),
+      ]);
+
+      // The first column does not grow, although the other flex column takes a
+      // part of the width that the cell would need.
+      expect(table.getMaxIntrinsicWidth(double.infinity), 300.0);
+      expect(layoutColumns(table, const BoxConstraints(maxWidth: 300.0)), <double>[
+        50.0,
+        125.0,
+        125.0,
+      ]);
+      expect(spanningCell.size.width, 175.0);
+    });
+
+    test('colSpan keeps the minimum width of the cell when the columns shrink', () {
+      final RenderBox spanningCell = wrappingCell(3);
+      spanningCell.parentData = TableCellParentData()..colSpan = 2;
+      final table = RenderTable(
+        textDirection: TextDirection.ltr,
+        columns: 3,
         rows: 2,
         defaultColumnWidth: const IntrinsicColumnWidth(),
       );
-
-      final RenderBox spanningCell = sizedBox(300.0, 20.0);
-      spanningCell.parentData = TableCellParentData()..colSpan = 2;
       table.setChild(0, 0, spanningCell);
-      table.setChild(1, 0, sizedBox(50.0, 20.0));
-      table.setChild(1, 1, sizedBox(50.0, 20.0));
+      for (var x = 0; x < 3; x += 1) {
+        table.setChild(x, 1, sizedBox(20.0, 20.0));
+      }
 
-      expect(table.getMaxIntrinsicWidth(double.infinity), equals(350.0));
-      expect(table.getMinIntrinsicWidth(double.infinity), equals(350.0));
+      expect(table.getMaxIntrinsicWidth(double.infinity), 320.0);
+      expect(table.getMinIntrinsicWidth(double.infinity), 120.0);
+
+      expect(layoutColumns(table, const BoxConstraints(maxWidth: 220.0)), <double>[
+        100.0,
+        100.0,
+        20.0,
+      ]);
+      // The columns do not shrink any further than this.
+      expect(layoutColumns(table, const BoxConstraints(maxWidth: 60.0)), <double>[
+        50.0,
+        50.0,
+        20.0,
+      ]);
+    });
+
+    test('colSpan fits overlapping spans regardless of the order of the rows', () {
+      // The narrower span makes columns 0 and 1 wide enough to leave only 20 for
+      // column 2. Fitting the wider span first would make the table wider.
+      for (final rows in const <(int, int)>[(0, 1), (1, 0)]) {
+        final table = RenderTable(
+          textDirection: TextDirection.ltr,
+          columns: 3,
+          rows: 2,
+          defaultColumnWidth: const IntrinsicColumnWidth(),
+        );
+        final RenderBox wide = sizedBox(300.0, 20.0);
+        wide.parentData = TableCellParentData()..colSpan = 3;
+        table.setChild(0, rows.$1, wide);
+        final RenderBox narrow = sizedBox(280.0, 20.0);
+        narrow.parentData = TableCellParentData()..colSpan = 2;
+        table.setChild(0, rows.$2, narrow);
+        table.setChild(2, rows.$2, sizedBox(20.0, 20.0));
+
+        expect(table.getMaxIntrinsicWidth(double.infinity), 300.0, reason: '$rows');
+        table.layout(const BoxConstraints(), parentUsesSize: true);
+        expect(wide.size.width, 300.0, reason: '$rows');
+        expect(narrow.size.width, 280.0, reason: '$rows');
+      }
+    });
+
+    test('colSpan fits spans that only share some of their columns', () {
+      // Row 0: | Span 0-1        |      |
+      // Row 1: |      | Span 1-2        |
+      final table = RenderTable(
+        textDirection: TextDirection.ltr,
+        columns: 3,
+        rows: 2,
+        defaultColumnWidth: const IntrinsicColumnWidth(),
+      );
+      final RenderBox first = sizedBox(300.0, 20.0);
+      first.parentData = TableCellParentData()..colSpan = 2;
+      table.setChild(0, 0, first);
+      final RenderBox second = sizedBox(300.0, 20.0);
+      second.parentData = TableCellParentData()..colSpan = 2;
+      table.setChild(1, 1, second);
+
+      table.layout(const BoxConstraints(), parentUsesSize: true);
+      expect(first.size.width, greaterThanOrEqualTo(300.0));
+      expect(second.size.width, 300.0);
+      expect(table.getMaxIntrinsicWidth(double.infinity), table.size.width);
     });
   });
 
@@ -1535,6 +1940,42 @@ void main() {
       expect(table, paintsExactlyCountTimes(#clipRect, 2));
     });
   });
+}
+
+// A column that is `value` wide and can shrink to 0, whatever its cells need.
+class _ShrinkableColumnWidth extends TableColumnWidth {
+  const _ShrinkableColumnWidth(this.value);
+
+  final double value;
+
+  @override
+  double minIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) => 0.0;
+
+  @override
+  double maxIntrinsicWidth(Iterable<RenderBox> cells, double containerWidth) => value;
+}
+
+// A box that, like a [LayoutBuilder], does not support intrinsic widths.
+class _RenderNoIntrinsicWidth extends RenderBox {
+  @override
+  double computeMinIntrinsicWidth(double height) => _checkNotMeasured();
+
+  @override
+  double computeMaxIntrinsicWidth(double height) => _checkNotMeasured();
+
+  double _checkNotMeasured() {
+    // The framework itself measures every box after its layout in debug builds.
+    expect(RenderObject.debugCheckingIntrinsics, isTrue, reason: 'The cell was measured.');
+    return 0.0;
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.constrain(const Size(0.0, 20.0));
+
+  @override
+  void performLayout() {
+    size = computeDryLayout(constraints);
+  }
 }
 
 /// A box that is as wide as its constraints allow and 100 pixels tall, with a
