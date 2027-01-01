@@ -160,13 +160,15 @@ class GeneralInfoProjectValidator extends ProjectValidator {
       result.add(_materialDesignResult(flutterManifest));
       result.add(_pluginValidatorResult(flutterManifest));
     }
-    result.add(
-      await project.android.validateJavaAndGradleAgpVersions(
-        java: androidContext.java,
-        logger: logger,
-        processManager: processManager,
-      ),
-    );
+    if (project.android.existsSync()) {
+      result.add(
+        await project.android.validateJavaAndGradleAgpVersions(
+          java: androidContext.java,
+          logger: logger,
+          processManager: processManager,
+        ),
+      );
+    }
     return result;
   }
 
