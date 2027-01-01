@@ -493,12 +493,14 @@ class SemanticTextField extends SemanticRole {
     }
   }
 
+  /// Whether semantics explicitly disables this field. An unspecified state leaves it focusable.
   bool get _isDisabled => semanticsObject.enabledState() == EnabledState.disabled;
 
   void _updateEnabledState() {
     (editableElement as DomElementWithDisabledProperty).disabled = _isDisabled;
   }
 
+  /// Updates the read-only attribute unless the active editor owns it.
   void _updateReadOnlyState() {
     // The active editor gets its read-only state from the input configuration.
     if (SemanticsTextEditingStrategy._instance?.activeTextField == this) {
