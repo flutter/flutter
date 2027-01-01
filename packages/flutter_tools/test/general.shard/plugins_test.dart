@@ -82,6 +82,62 @@ class _PluginPlatformInfo {
   }
 }
 
+/// A [Link] whose first [createSync] simulates a concurrent process
+/// creating a competing file at the link path: it creates a regular file
+/// at [path] and throws [PathExistsException], mirroring the failure seen
+/// when another `flutter` invocation creates the entry between the
+/// inspection in `_createPlatformPluginSymlinks` and link creation.
+class _RacingLink extends Fake implements Link {
+  _RacingLink(this._delegate);
+
+  final Link _delegate;
+  bool _hasRaced = false;
+
+  @override
+  FileSystem get fileSystem => _delegate.fileSystem;
+
+  @override
+  String get path => _delegate.path;
+
+  @override
+  String targetSync() => _delegate.targetSync();
+
+  @override
+  bool existsSync() => _delegate.existsSync();
+
+  @override
+  void deleteSync({bool recursive = false}) => _delegate.deleteSync(recursive: recursive);
+
+  @override
+  void createSync(String target, {bool recursive = false}) {
+    if (!_hasRaced) {
+      _hasRaced = true;
+      _delegate.fileSystem.file(path).createSync(recursive: true);
+      throw PathExistsException(path, const OSError('File exists', 183));
+    }
+    _delegate.createSync(target, recursive: recursive);
+  }
+}
+
+/// A [Directory] that vends [_RacingLink]s from [childLink].
+class _RacingLinkDirectory extends Fake implements Directory {
+  _RacingLinkDirectory(this._delegate);
+
+  final Directory _delegate;
+
+  @override
+  FileSystem get fileSystem => _delegate.fileSystem;
+
+  @override
+  String get path => _delegate.path;
+
+  @override
+  void createSync({bool recursive = false}) => _delegate.createSync(recursive: recursive);
+
+  @override
+  Link childLink(String name) => _RacingLink(_delegate.childLink(name));
+}
+
 void main() {
   group('plugins', () {
     late FileSystem fs;
@@ -2253,6 +2309,51 @@ flutter:
           windowsProject.pluginSymlinkDirectory.childLink('some_plugin'),
         ];
         for (final link in links) {
+          expect(link, exists);
+          expect(fs.path.normalize(link.targetSync()), fs.path.normalize(pluginDir.path));
+        }
+      });
+      test('createPluginSymlinks retries when link creation races an existing path', () async {
+        linuxProject.exists = true;
+        windowsProject.exists = true;
+        final Directory pluginDir = createFakePlugin(fs);
+        await refreshPluginsList(
+          flutterProject,
+          cocoaPods: cocoaPods,
+          featureFlags: featureFlags,
+          toolContext: createToolContext(),
+        );
+
+        // Remove the links created above, then simulate another process
+        // creating a competing file at the link path between inspection
+        // and link creation. On Windows this surfaces as
+        // ERROR_ALREADY_EXISTS (183); on POSIX as EEXIST. See
+        // https://github.com/flutter/flutter/issues/199693.
+        for (final directory in <Directory>[
+          linuxProject.pluginSymlinkDirectory,
+          windowsProject.pluginSymlinkDirectory,
+        ]) {
+          directory.childLink('some_plugin').deleteSync();
+        }
+        linuxProject.pluginSymlinkDirectory = _RacingLinkDirectory(
+          linuxProject.pluginSymlinkDirectory,
+        );
+        windowsProject.pluginSymlinkDirectory = _RacingLinkDirectory(
+          windowsProject.pluginSymlinkDirectory,
+        );
+
+        createPluginSymlinks(
+          flutterProject,
+          featureFlags: featureFlags,
+          os: os,
+          platform: platform,
+        );
+
+        for (final directory in <Directory>[
+          linuxProject.pluginSymlinkDirectory,
+          windowsProject.pluginSymlinkDirectory,
+        ]) {
+          final Link link = directory.childLink('some_plugin');
           expect(link, exists);
           expect(fs.path.normalize(link.targetSync()), fs.path.normalize(pluginDir.path));
         }
