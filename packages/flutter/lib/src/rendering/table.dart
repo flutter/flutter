@@ -86,10 +86,11 @@ abstract class TableColumnWidth {
   /// O(N), so algorithms that do that should be considered expensive.
   ///
   /// {@template flutter.rendering.TableColumnWidth.spans}
-  /// Cells that span several columns are not among them. To find out how much
-  /// of the width of such cells this column can take, [RenderTable] calls this
-  /// method again with only the spanning cells. A column whose width does not
-  /// depend on its cells should return the same width for both calls.
+  /// Cells that span several columns are not among them, so `cells` can be
+  /// empty. To find out how much of the width of the spanning cells this column
+  /// can take, [RenderTable] calls this method again with only those cells,
+  /// separately for every set of columns that they cover. A column whose width
+  /// does not depend on its cells should return the same width for every call.
   /// {@endtemplate}
   ///
   /// The `containerWidth` argument is the `maxWidth` of the incoming
@@ -1133,7 +1134,7 @@ class RenderTable extends RenderBox {
     // columns have to make room for these spans as well.
     for (final span in flexibleSpans) {
       _growWidthsToFit(span, widths, flexes, double.infinity);
-      _growMinWidthsToFit(span, minWidths, widths);
+      _growMinWidthsToFit(span, minWidths, widths, double.infinity);
     }
     var min = 0.0;
     var max = 0.0;
@@ -1263,8 +1264,8 @@ class RenderTable extends RenderBox {
   // Groups the cells that span several columns by the columns they cover, from
   // the spans with the fewest columns to the ones with the most.
   //
-  // That order keeps the table as narrow as possible: once the narrow spans
-  // fit, a wider span that covers the same columns has less to add to them.
+  // That order keeps the table narrower: once the narrow spans fit, a wider span
+  // that covers the same columns has less to add to them.
   List<_ColumnSpan> _collectColumnSpans() {
     final cells = <(int, int), List<RenderBox>>{};
     for (var y = 0; y < rows; y += 1) {
@@ -1303,9 +1304,9 @@ class RenderTable extends RenderBox {
   //
   // The columns are sized to fit `spans`, except for the ones that are returned
   // as `flexibleSpans`. These cover a column that has a flex factor and does not
-  // depend on its cells, such as a [FlexColumnWidth] column. They do not have to
-  // grow the other columns if that column gets enough of the remaining width of
-  // the table.
+  // depend on its cells, such as a [FlexColumnWidth] column. They rely on the
+  // remaining width of the table that this column takes, so the other columns
+  // only have to grow for them if the width of the table is unbounded.
   ({
     List<double> widths,
     List<double> minWidths,
@@ -1360,7 +1361,7 @@ class RenderTable extends RenderBox {
     }
     for (final span in otherSpans) {
       _growWidthsToFit(span, widths, flexes, containerWidth);
-      _growMinWidthsToFit(span, minWidths, widths);
+      _growMinWidthsToFit(span, minWidths, widths, containerWidth);
     }
     return (widths: widths, minWidths: minWidths, flexes: flexes, flexibleSpans: flexibleSpans);
   }
@@ -1426,15 +1427,27 @@ class RenderTable extends RenderBox {
   // Grows the minimum widths of the columns that `span` covers, so that the
   // columns do not shrink further than the cells of the span can.
   //
-  // `widths` are the ideal widths of the columns, which already fit the span.
-  // The minimum widths grow in proportion to how far the columns can shrink from
-  // there, so they never exceed the ideal widths.
-  void _growMinWidthsToFit(_ColumnSpan span, List<double> minWidths, List<double> widths) {
+  // As in [_growWidthsToFit], measuring a column with only the cells of the span
+  // tells how far its minimum width can grow for them. It also has to stay within
+  // `widths`, the ideal widths of the columns, which have already grown to fit
+  // the span.
+  void _growMinWidthsToFit(
+    _ColumnSpan span,
+    List<double> minWidths,
+    List<double> widths,
+    double containerWidth,
+  ) {
+    final growths = Float64List(span.colSpan);
     var spanWidth = 0.0;
     var totalGrowth = 0.0;
-    for (int x = span.x; x < span.x + span.colSpan; x += 1) {
+    for (var i = 0; i < span.colSpan; i += 1) {
+      final int x = span.x + i;
+      final TableColumnWidth columnWidth = _columnWidths[x] ?? defaultColumnWidth;
+      final double limit = columnWidth.minIntrinsicWidth(span.cells, containerWidth);
+      assert(limit.isFinite);
+      growths[i] = math.max(0.0, math.min(limit, widths[x]) - minWidths[x]);
       spanWidth += minWidths[x];
-      totalGrowth += widths[x] - minWidths[x];
+      totalGrowth += growths[i];
     }
     // As in [_growWidthsToFit], only measure the cells if it makes a difference.
     if (totalGrowth <= 0.0) {
@@ -1445,9 +1458,10 @@ class RenderTable extends RenderBox {
       minSpanWidth = math.max(minSpanWidth, cell.getMinIntrinsicWidth(double.infinity));
     }
     final double part = clampDouble((minSpanWidth - spanWidth) / totalGrowth, 0.0, 1.0);
-    for (int x = span.x; x < span.x + span.colSpan; x += 1) {
+    for (var i = 0; i < span.colSpan; i += 1) {
+      final int x = span.x + i;
       // The rounding must not push the minimum width past the ideal width.
-      minWidths[x] = math.min(minWidths[x] + (widths[x] - minWidths[x]) * part, widths[x]);
+      minWidths[x] = math.min(minWidths[x] + growths[i] * part, widths[x]);
     }
   }
 
@@ -1461,7 +1475,9 @@ class RenderTable extends RenderBox {
     //    finite) or the minWidth (if not)
     // 3. if there were no flex columns, then grow the table to the
     //    minWidth.
-    // 4. apply the maximum width of the table, shrinking columns as
+    // 4. if the maxWidth is not finite, grow the columns to fit the spans that
+    //    the flex columns did not make enough room for
+    // 5. apply the maximum width of the table, shrinking columns as
     //    necessary, applying minimum column widths as we go
 
     // 1. apply ideal widths, and collect information we'll need later
@@ -1531,9 +1547,9 @@ class RenderTable extends RenderBox {
 
     // beyond this point, unflexedTableWidth is no longer valid
 
-    // If the width of the table is unbounded, it can still grow to fit the spans
-    // that the flex columns did not make enough room for. Otherwise, the flex
-    // columns already have all the width there is.
+    // 4. if the maxWidth is not finite, grow the columns to fit the spans that
+    //    the flex columns did not make enough room for. Otherwise, the flex
+    //    columns already have all the width there is.
     if (!maxWidthConstraint.isFinite) {
       for (final span in flexibleSpans) {
         _growWidthsToFit(span, widths, flexes, maxWidthConstraint);
@@ -1541,7 +1557,7 @@ class RenderTable extends RenderBox {
       return widths;
     }
 
-    // 4. apply the maximum width of the table, shrinking columns as
+    // 5. apply the maximum width of the table, shrinking columns as
     //    necessary, applying minimum column widths as we go
     if (tableWidth > maxWidthConstraint) {
       double deficit = tableWidth - maxWidthConstraint;
