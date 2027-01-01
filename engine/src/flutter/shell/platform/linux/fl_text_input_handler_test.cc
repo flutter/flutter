@@ -585,6 +585,50 @@ TEST_F(FlTextInputHandlerTest, SurroundingText) {
   EXPECT_EQ(call_count, 1);
 }
 
+TEST_F(FlTextInputHandlerTest, SurroundingTextWithDeltas) {
+  set_client(messenger, {.client_id = 1, .enable_delta_model = true});
+  set_editing_state(messenger, {
+                                   .text = "A😄🙃B",
+                                   .selection_base = 1,
+                                   .selection_extent = 1,
+                               });
+
+  int call_count = 0;
+  fl_mock_binary_messenger_set_json_method_channel(
+      messenger, "flutter/textinput",
+      [](FlMockBinaryMessenger* messenger, GTask* task, const gchar* name,
+         FlValue* args, gpointer user_data) {
+        EXPECT_STREQ(name, "TextInputClient.updateEditingStateWithDeltas");
+        g_autoptr(FlValue) expected_args = build_list({
+            fl_value_new_int(1),
+            build_map({{
+                "deltas",
+                build_list({
+                    build_editing_delta({
+                        .old_text = "A😄🙃B",
+                        .delta_text = "",
+                        .delta_start = 3,
+                        .delta_end = 5,
+                        .selection_base = 1,
+                        .selection_extent = 1,
+                    }),
+                }),
+            }}),
+        });
+        EXPECT_TRUE(fl_value_equal(args, expected_args));
+        (*static_cast<int*>(user_data))++;
+        return FL_METHOD_RESPONSE(fl_method_success_response_new(nullptr));
+      },
+      &call_count);
+
+  // Skip one GTK character and delete the next. Both use two UTF-16 units.
+  gboolean deleted = false;
+  g_signal_emit_by_name(fl_text_input_handler_get_im_context(handler),
+                        "delete-surrounding", 1, 1, &deleted, nullptr);
+  EXPECT_TRUE(deleted);
+  EXPECT_EQ(call_count, 1);
+}
+
 TEST_F(FlTextInputHandlerTest, SetMarkedTextRect) {
   GtkWidget* window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
   g_object_ref_sink(window);

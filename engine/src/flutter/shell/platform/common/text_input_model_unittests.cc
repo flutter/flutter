@@ -960,6 +960,17 @@ TEST(TextInputModel, DeleteSurroundingWideCharactersAfterCursorOffset) {
   EXPECT_STREQ(model->GetText().c_str(), "AB");
 }
 
+TEST(TextInputModel, DeleteSurroundingReportsClippedUtf16Range) {
+  TextInputModel model;
+  ASSERT_TRUE(model.SetText("A😄B", TextRange(3)));
+  TextRange deleted_range(0);
+  ASSERT_TRUE(model.DeleteSurrounding(-1, 5, &deleted_range));
+  EXPECT_EQ(deleted_range, TextRange(1, 4));
+  EXPECT_STREQ(model.GetText().c_str(), "A");
+  EXPECT_FALSE(model.DeleteSurrounding(0, 1, &deleted_range));
+  EXPECT_EQ(deleted_range, TextRange(1, 4));
+}
+
 TEST(TextInputModel, DeleteSurroundingWideCharacterGreedy) {
   auto model = std::make_unique<TextInputModel>();
   model->SetText("A😄");
