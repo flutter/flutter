@@ -4439,6 +4439,73 @@ void main() {
       expect(myPages.length, 1);
     });
 
+    for (final hasMiddlePagelessRoutes in <bool>[false, true]) {
+      testWidgets(
+        'Replacing the bottom page preserves pageless route order (middle: $hasMiddlePagelessRoutes)',
+        (WidgetTester tester) async {
+          final navigator = GlobalKey<NavigatorState>();
+          const initial = TestPage<void>(key: ValueKey<String>('initial'), child: Text('initial'));
+          const second = TestPage<void>(key: ValueKey<String>('second'), child: Text('second'));
+          const third = TestPage<void>(key: ValueKey<String>('third'), child: Text('third'));
+          const replacement = TestPage<void>(
+            key: ValueKey<String>('replacement'),
+            child: Text('replacement'),
+          );
+          var pages = <Page<dynamic>>[initial, second];
+
+          Future<void> pumpPages() async {
+            await tester.pumpWidget(
+              TestDependencies(
+                child: Navigator(
+                  key: navigator,
+                  pages: pages,
+                  onDidRemovePage: (Page<Object?> page) => pages.remove(page),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+          }
+
+          Future<void> pushPageless(String name) async {
+            unawaited(navigator.currentState!.push(TestRoute<void>(child: Text(name))));
+            await tester.pumpAndSettle();
+            expect(find.text(name), findsOneWidget);
+          }
+
+          await pumpPages();
+          if (hasMiddlePagelessRoutes) {
+            await pushPageless('second-pageless1');
+            await pushPageless('second-pageless2');
+          }
+
+          pages = <Page<dynamic>>[initial, second, third];
+          await pumpPages();
+          await pushPageless('third-pageless1');
+          await pushPageless('third-pageless2');
+
+          pages = <Page<dynamic>>[replacement, second, third];
+          await pumpPages();
+          final expectedOrder = <String>[
+            'third-pageless2',
+            'third-pageless1',
+            'third',
+            if (hasMiddlePagelessRoutes) ...<String>['second-pageless2', 'second-pageless1'],
+            'second',
+          ];
+          for (final name in expectedOrder) {
+            expect(find.text(name), findsOneWidget);
+            navigator.currentState!.pop();
+            await tester.pumpAndSettle();
+            expect(find.text(name), findsNothing);
+          }
+          expect(find.text('replacement'), findsOneWidget);
+          expect(find.text('initial'), findsNothing);
+          expect(navigator.currentState!.canPop(), isFalse);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
     testWidgets('complex case 1', (WidgetTester tester) async {
       final navigator = GlobalKey<NavigatorState>();
       var myPages = <TestPage<Object?>>[

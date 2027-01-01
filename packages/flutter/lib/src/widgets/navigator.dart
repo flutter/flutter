@@ -4228,14 +4228,14 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
       oldEntriesBottom += 1;
     }
 
-    final unattachedPagelessRoutes = <_RouteEntry>[];
+    var unattachedPagelessRouteCount = 0;
     // Scans the top of the list until we found a page-based route that cannot be
     // updated.
     while ((oldEntriesBottom <= oldEntriesTop) && (newPagesBottom <= newPagesTop)) {
       final _RouteEntry oldEntry = _history[oldEntriesTop];
       assert(oldEntry.currentState != _RouteLifecycle.disposed);
       if (!oldEntry.pageBased) {
-        unattachedPagelessRoutes.add(oldEntry);
+        unattachedPagelessRouteCount += 1;
         oldEntriesTop -= 1;
         continue;
       }
@@ -4244,21 +4244,15 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         break;
       }
 
-      // We found the page for all the consecutive pageless routes below. Attach these
-      // pageless routes to the page.
-      if (unattachedPagelessRoutes.isNotEmpty) {
-        pageRouteToPagelessRoutes.putIfAbsent(
-          oldEntry,
-          () => List<_RouteEntry>.of(unattachedPagelessRoutes),
-        );
-        unattachedPagelessRoutes.clear();
-      }
+      // These pageless routes belong to a matching page. Record them in
+      // forward order when we update the top of the list.
+      unattachedPagelessRouteCount = 0;
 
       oldEntriesTop -= 1;
       newPagesTop -= 1;
     }
     // Reverts the pageless routes that cannot be updated.
-    oldEntriesTop += unattachedPagelessRoutes.length;
+    oldEntriesTop += unattachedPagelessRouteCount;
 
     // Scans middle of the old entries and records the page key to old entry map.
     var oldEntriesBottomToScan = oldEntriesBottom;
@@ -4374,8 +4368,9 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
     }());
 
     // Updates the top of the list.
-    while ((oldEntriesBottom <= oldEntriesTop) && (newPagesBottom <= newPagesTop)) {
+    while (oldEntriesBottom <= oldEntriesTop) {
       final _RouteEntry oldEntry = _history[oldEntriesBottom];
+      oldEntriesBottom += 1;
       assert(oldEntry.currentState != _RouteLifecycle.disposed);
       if (!oldEntry.pageBased) {
         assert(previousOldPageRouteEntry != null);
@@ -4387,13 +4382,14 @@ class NavigatorState extends State<Navigator> with TickerProviderStateMixin, Res
         continue;
       }
       previousOldPageRouteEntry = oldEntry;
+      assert(newPagesBottom <= newPagesTop);
       final Page<dynamic> newPage = widget.pages[newPagesBottom];
       assert(oldEntry.canUpdateFrom(newPage));
       oldEntry.route._updateSettings(newPage);
       newHistory.add(oldEntry);
-      oldEntriesBottom += 1;
       newPagesBottom += 1;
     }
+    assert(newPagesBottom == newPagesTop + 1);
 
     // Finally, uses transition delegate to make explicit decision if needed.
     needsExplicitDecision = needsExplicitDecision || locationToExitingPageRoute.isNotEmpty;
