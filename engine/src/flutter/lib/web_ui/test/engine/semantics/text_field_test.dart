@@ -211,7 +211,7 @@ void testMain() {
     });
 
     test('renders a disabled text field', () {
-      createTextFieldSemantics(isEnabled: false, value: 'hello');
+      createTextFieldSemantics(isEnabled: ui.Tristate.isFalse, value: 'hello');
       expectSemanticsTree(owner(), '''<sem><input /></sem>''');
       final SemanticsObject node = owner().debugSemanticsTree![0]!;
       final textFieldRole = node.semanticRole! as SemanticTextField;
@@ -221,6 +221,54 @@ void testMain() {
       // A disabled field is never focused, so its value has to come from
       // semantics for screen readers to read it.
       expect(inputElement.value, 'hello');
+    });
+
+    test('can focus a multi-line field when its enabled state is removed', () {
+      final SemanticsObject node = createTextFieldSemantics(
+        value: 'hello',
+        isEnabled: ui.Tristate.isFalse,
+        isMultiline: true,
+      );
+      final DomHTMLElement textArea = (node.semanticRole! as SemanticTextField).editableElement;
+      expect(textArea.hasAttribute('disabled'), isTrue);
+
+      createTextFieldSemantics(
+        value: 'hello',
+        isEnabled: ui.Tristate.none,
+        isFocused: true,
+        isMultiline: true,
+      );
+      expect(textArea.hasAttribute('disabled'), isFalse);
+      expect(domDocument.activeElement, textArea);
+    });
+
+    test('exposes selectable text as read-only without disabling it', () {
+      final SemanticsObject node = createTextFieldSemantics(
+        value: 'hello',
+        isEnabled: ui.Tristate.none,
+        isReadOnly: true,
+        isMultiline: true,
+      );
+      final DomHTMLElement textArea = (node.semanticRole! as SemanticTextField).editableElement;
+      expect(textArea.hasAttribute('disabled'), isFalse);
+      expect(textArea.hasAttribute('readonly'), isTrue);
+
+      createTextFieldSemantics(value: 'hello', isMultiline: true);
+      expect(textArea.hasAttribute('readonly'), isFalse);
+    });
+
+    test('preserves the read-only configuration of the active editor', () {
+      strategy.enable(
+        InputConfiguration(viewId: kImplicitViewId, readOnly: true),
+        onChange: (_, _) {},
+        onAction: (_) {},
+      );
+      final SemanticsObject node = createTextFieldSemantics(value: 'hello', isFocused: true);
+      final DomHTMLElement input = (node.semanticRole! as SemanticTextField).editableElement;
+      expect(input.hasAttribute('readonly'), isTrue);
+
+      createTextFieldSemantics(value: 'bye', isFocused: true);
+      expect(input.hasAttribute('readonly'), isTrue);
     });
 
     test('updates the value of a field that is not being edited', () {
@@ -1394,7 +1442,8 @@ SemanticsObject createTextFieldSemantics({
   required String value,
   String label = '',
   String? hint,
-  bool isEnabled = true,
+  ui.Tristate isEnabled = ui.Tristate.isTrue,
+  bool isReadOnly = false,
   bool isFocused = false,
   bool isMultiline = false,
   bool isObscured = false,
@@ -1411,8 +1460,9 @@ SemanticsObject createTextFieldSemantics({
     hint: hint,
     value: value,
     flags: ui.SemanticsFlags(
-      isEnabled: isEnabled ? ui.Tristate.isTrue : ui.Tristate.none,
+      isEnabled: isEnabled,
       isTextField: true,
+      isReadOnly: isReadOnly,
       isFocused: isFocused ? ui.Tristate.isTrue : ui.Tristate.isFalse,
       isMultiline: isMultiline,
       isObscured: isObscured,

@@ -415,7 +415,7 @@ class SemanticTextField extends SemanticRole {
       ..height = '${semanticsObject.rect!.height}px';
 
     if (semanticsObject.hasFocus) {
-      if (domDocument.activeElement != editableElement && semanticsObject.isEnabled) {
+      if (domDocument.activeElement != editableElement && !_isDisabled) {
         semanticsObject.owner.addOneTimePostUpdateCallback(() {
           editableElement.focusWithoutScroll();
         });
@@ -441,6 +441,8 @@ class SemanticTextField extends SemanticRole {
     // announce it along with the input field. This enables form validation
     // errors to be announced when the error text is passed via the hint property.
     _updateHintDescription();
+
+    _updateReadOnlyState();
 
     _updateInputType();
 
@@ -491,8 +493,24 @@ class SemanticTextField extends SemanticRole {
     }
   }
 
+  /// Whether semantics explicitly disables this field. An unspecified state leaves it focusable.
+  bool get _isDisabled => semanticsObject.enabledState() == EnabledState.disabled;
+
   void _updateEnabledState() {
-    (editableElement as DomElementWithDisabledProperty).disabled = !semanticsObject.isEnabled;
+    (editableElement as DomElementWithDisabledProperty).disabled = _isDisabled;
+  }
+
+  /// Updates the read-only attribute unless the active editor owns it.
+  void _updateReadOnlyState() {
+    // The active editor gets its read-only state from the input configuration.
+    if (SemanticsTextEditingStrategy._instance?.activeTextField == this) {
+      return;
+    }
+    if (semanticsObject.flags.isReadOnly) {
+      editableElement.setAttribute('readonly', 'readonly');
+    } else {
+      editableElement.removeAttribute('readonly');
+    }
   }
 
   /// Whether an autofill group owns the autofill-related attributes of this
