@@ -399,17 +399,28 @@ class Dart2JSTarget extends Dart2WebTarget {
 
     // Run the dart2js compilation in two stages, so that icon tree shaking can
     // parse the kernel file for web builds.
-    await _runDart2js(processUtils, environment.logger, cfeCompilationArgs);
+    final RunResult cfeResult = await _runDart2js(
+      processUtils,
+      environment.logger,
+      cfeCompilationArgs,
+    );
 
+    final File appDill = environment.buildDir.childFile('app.dill');
     final File outputJSFile = environment.buildDir.childFile('main.dart.js');
 
-    await _runDart2js(processUtils, environment.logger, <String>[
-      ...sharedCommandOptions,
-      ...compilerConfig.toCommandOptions(buildMode),
-      '-o',
-      outputJSFile.path,
-      environment.buildDir.childFile('app.dill').path, // dartfile
-    ]);
+    await _runDart2js(
+      processUtils,
+      environment.logger,
+      <String>[
+        ...sharedCommandOptions,
+        ...compilerConfig.toCommandOptions(buildMode),
+        '-o',
+        outputJSFile.path,
+        appDill.path, // dartfile
+      ],
+      precedingResult: cfeResult,
+      expectedInputFile: appDill,
+    );
 
     final File resourcesFile = environment.buildDir.childFile('main.dart.js.resources.json');
     final File recordedUsesFile = environment.buildDir.childFile(LinkHooks.recordedUsesJsFileName);
@@ -445,22 +456,38 @@ class Dart2JSTarget extends Dart2WebTarget {
     depFileService.writeToFile(depFile, environment.buildDir.childFile('dart2js.d'));
   }
 
-  /// Runs one phase of the dart2js compilation with [args].
+  /// Runs one phase of the dart2js compilation with [args] and returns its
+  /// result when it exits successfully.
   ///
   /// dart2js reports its diagnostics, such as compile errors and the import
   /// paths that reach deprecated JS interop libraries, on stdout. If the
   /// compilation fails, that output is shown to the user before failing the
   /// target.
-  static Future<void> _runDart2js(
+  ///
+  /// When [precedingResult] is given, the output of an earlier compilation
+  /// step is included so that diagnostics reported by that step are not lost
+  /// when this step fails. When [expectedInputFile] does not exist after the
+  /// step fails, a note is printed explaining that the preceding step did not
+  /// produce the expected input, which is otherwise only visible as a
+  /// confusing error from this step (for example, a missing `app.dill`).
+  static Future<RunResult> _runDart2js(
     ProcessUtils processUtils,
     Logger logger,
-    List<String> args,
-  ) async {
+    List<String> args, {
+    RunResult? precedingResult,
+    File? expectedInputFile,
+  }) async {
     final RunResult result = await processUtils.run(args, encoding: utf8);
     if (result.exitCode == 0) {
-      return;
+      return result;
     }
-    _printCompilerOutput(logger, result);
+    if (expectedInputFile != null && !expectedInputFile.existsSync()) {
+      logger.printError(
+        'The preceding compilation step exited successfully but did not '
+        'produce the expected input file at ${expectedInputFile.path}.',
+      );
+    }
+    _printCompilerOutput(logger, result, precedingResult);
     throwToolExit('Failed to compile application for the Web.');
   }
 
@@ -468,7 +495,17 @@ class Dart2JSTarget extends Dart2WebTarget {
   ///
   /// dart2js writes its diagnostics to stdout, but they are surfaced on the
   /// tool's stderr, consistent with frontend server (DDC) diagnostics.
-  static void _printCompilerOutput(Logger logger, RunResult result) {
+  ///
+  /// When [precedingResult] is given and reported any output, it is printed
+  /// first so that diagnostics from earlier compilation steps remain visible
+  /// when a later step fails.
+  static void _printCompilerOutput(Logger logger, RunResult result, [RunResult? precedingResult]) {
+    final String precedingOutput = precedingResult == null
+        ? ''
+        : '${precedingResult.stdout}\n${precedingResult.stderr}'.trim();
+    if (precedingOutput.isNotEmpty) {
+      logger.printError('Output from the preceding compilation step:\n$precedingOutput');
+    }
     for (final output in <String>[result.stdout, result.stderr]) {
       final String trimmed = output.trimRight();
       if (trimmed.isNotEmpty) {

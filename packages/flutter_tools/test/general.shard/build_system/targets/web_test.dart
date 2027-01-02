@@ -1043,6 +1043,71 @@ flutter:
     expect(processManager, hasNoRemainingExpectations);
   });
 
+  test(
+    'Dart2JSTarget includes preceding step output when the second dart2js phase fails',
+    () async {
+      environment.defines[kBuildMode] = 'release';
+      const precedingDiagnostics = 'warning: a frontend warning';
+      const failingDiagnostics = 'Error: Compilation failed.\n';
+      processManager.addCommands(<FakeCommand>[
+        FakeCommand(
+          command: dart2jsCfeCommand(releaseDeprecatedJsInteropDisabledArgs),
+          stdout: precedingDiagnostics,
+          onRun: (_) {
+            environment.buildDir.childFile('app.dill').writeAsStringSync('');
+          },
+        ),
+        FakeCommand(
+          command: dart2jsCompileCommand(releaseDeprecatedJsInteropDisabledArgs),
+          exitCode: 1,
+          stdout: failingDiagnostics,
+        ),
+      ]);
+
+      await expectLater(
+        Dart2JSTarget(
+          const JsCompilerConfig(deprecatedJsInterop: false),
+          engineRevision: _kEngineRevision,
+        ).build(environment),
+        throwsToolExit(message: 'Failed to compile application for the Web.'),
+      );
+
+      final logger = environment.logger as BufferLogger;
+      expect(
+        logger.errorText,
+        'Output from the preceding compilation step:\n'
+        '$precedingDiagnostics\n'
+        'Error: Compilation failed.\n',
+      );
+      expect(processManager, hasNoRemainingExpectations);
+    },
+  );
+
+  test('Dart2JSTarget reports a missing kernel file when the second dart2js phase fails', () async {
+    environment.defines[kBuildMode] = 'release';
+    processManager.addCommands(<FakeCommand>[
+      FakeCommand(command: dart2jsCfeCommand(releaseDeprecatedJsInteropDisabledArgs)),
+      FakeCommand(
+        command: dart2jsCompileCommand(releaseDeprecatedJsInteropDisabledArgs),
+        exitCode: 1,
+        stdout: 'Error: Compilation failed.\n',
+      ),
+    ]);
+
+    await expectLater(
+      Dart2JSTarget(
+        const JsCompilerConfig(deprecatedJsInterop: false),
+        engineRevision: _kEngineRevision,
+      ).build(environment),
+      throwsToolExit(message: 'Failed to compile application for the Web.'),
+    );
+
+    final logger = environment.logger as BufferLogger;
+    expect(logger.errorText, contains('app.dill'));
+    expect(logger.errorText, contains('did not produce the expected input file'));
+    expect(processManager, hasNoRemainingExpectations);
+  });
+
   test('Dart2JSTarget ignores frontend server starter path option when calling dart2js', () async {
     environment.defines[kBuildMode] = 'profile';
     environment.defines[kFrontendServerStarterPath] = 'path/to/frontend_server_starter.dart';
