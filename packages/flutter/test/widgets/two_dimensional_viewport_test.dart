@@ -2675,7 +2675,7 @@ void main() {
         // Now in view
         expect(
           tester.getRect(findKey(const ChildVicinity(xIndex: 5, yIndex: 4))),
-          const Rect.fromLTRB(600.0, 200.0, 800.0, 400.0),
+          const Rect.fromLTRB(600.0, 400.0, 800.0, 600.0),
         );
 
         // If already visible, no change
@@ -2690,7 +2690,27 @@ void main() {
         await tester.pump();
         expect(
           tester.getRect(findKey(const ChildVicinity(xIndex: 5, yIndex: 4))),
-          const Rect.fromLTRB(600.0, 200.0, 800.0, 400.0),
+          const Rect.fromLTRB(600.0, 400.0, 800.0, 600.0),
+        );
+      });
+
+      testWidgets('horizontal reveal does not scroll vertical axis', (WidgetTester tester) async {
+        await tester.pumpWidget(simpleBuilderTest(useCacheExtent: true));
+
+        // (4, 2) spans x 800..1000 and y 400..600 in an 800x600 viewport, so
+        // it is fully visible vertically and only needs a horizontal reveal.
+        tester
+            .renderObject(
+              find.byKey(
+                const ValueKey<ChildVicinity>(ChildVicinity(xIndex: 4, yIndex: 2)),
+                skipOffstage: false,
+              ),
+            )
+            .showOnScreen();
+        await tester.pump();
+        expect(
+          tester.getRect(findKey(const ChildVicinity(xIndex: 4, yIndex: 2))),
+          const Rect.fromLTRB(600.0, 400.0, 800.0, 600.0),
         );
       });
 
@@ -2856,7 +2876,7 @@ void main() {
         // Now in view
         expect(
           tester.getRect(findKey(const ChildVicinity(xIndex: 5, yIndex: 4))),
-          const Rect.fromLTRB(0.0, 200.0, 200.0, 400.0),
+          const Rect.fromLTRB(0.0, 0.0, 200.0, 200.0),
         );
 
         // If already visible, no change
@@ -2871,7 +2891,7 @@ void main() {
         await tester.pump();
         expect(
           tester.getRect(findKey(const ChildVicinity(xIndex: 5, yIndex: 4))),
-          const Rect.fromLTRB(0.0, 200.0, 200.0, 400.0),
+          const Rect.fromLTRB(0.0, 0.0, 200.0, 200.0),
         );
       });
     });
