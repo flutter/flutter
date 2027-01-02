@@ -881,6 +881,510 @@ void main() {
   });
 
   testWidgets(
+    'Changing TickerMode does not rebuild Image',
+    experimentalLeakTesting: LeakTesting.settings
+        .withIgnoredAll(), // The test leaks by design, see [_TestImageStreamCompleter].
+    (WidgetTester tester) async {
+      final imageStreamCompleter = _TestImageStreamCompleter();
+      var buildCount = 0;
+      int? lastFrame;
+      bool? lastWasSynchronouslyLoaded;
+      final imageProvider = _TestImageProvider(streamCompleter: imageStreamCompleter);
+      Widget frameBuilder(
+        BuildContext context,
+        Widget child,
+        int? frame,
+        bool wasSynchronouslyLoaded,
+      ) {
+        buildCount += 1;
+        lastFrame = frame;
+        lastWasSynchronouslyLoaded = wasSynchronouslyLoaded;
+        return child;
+      }
+
+      Image buildImage() =>
+          Image(excludeFromSemantics: true, image: imageProvider, frameBuilder: frameBuilder);
+      // The same Image instance in every pump, so that only TickerMode can rebuild it.
+      final Image image = buildImage();
+
+      await tester.pumpWidget(TickerMode(enabled: true, child: image));
+      final ui.Image frame = (await tester.runAsync(() => createTestImage()))!;
+      imageStreamCompleter.setData(imageInfo: ImageInfo(image: frame));
+      await tester.pump();
+      expect(buildCount, 2);
+      expect(lastFrame, 0);
+      expect(lastWasSynchronouslyLoaded, isFalse);
+      expect(imageStreamCompleter.listeners.length, 1);
+
+      await tester.pumpWidget(TickerMode(enabled: false, child: image));
+      expect(buildCount, 2);
+      expect(imageStreamCompleter.listeners.length, 0);
+
+      // Listening again sends the frame that is already shown. It is not a
+      // new frame, so the Image does not rebuild.
+      await tester.pumpWidget(TickerMode(enabled: true, child: image));
+      expect(buildCount, 2);
+      expect(imageStreamCompleter.listeners.length, 1);
+
+      // The frame is still the first one when the Image rebuilds.
+      await tester.pumpWidget(TickerMode(enabled: true, child: buildImage()));
+      expect(buildCount, 3);
+      expect(lastFrame, 0);
+      expect(lastWasSynchronouslyLoaded, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Image stops following TickerMode after it is disposed',
+    experimentalLeakTesting: LeakTesting.settings
+        .withIgnoredAll(), // The test leaks by design, see [_TestImageStreamCompleter].
+    (WidgetTester tester) async {
+      final imageStreamCompleter = _TestImageStreamCompleter();
+      final image = Image(
+        excludeFromSemantics: true,
+        image: _TestImageProvider(streamCompleter: imageStreamCompleter),
+      );
+
+      await tester.pumpWidget(TickerMode(enabled: true, child: image));
+      final ui.Image frame = (await tester.runAsync(() => createTestImage()))!;
+      imageStreamCompleter.setData(imageInfo: ImageInfo(image: frame));
+      await tester.pump();
+      expect(imageStreamCompleter.listeners.length, 1);
+
+      // Remove the image but keep the same TickerMode, so its notifier lives on.
+      await tester.pumpWidget(const TickerMode(enabled: true, child: SizedBox()));
+      expect(imageStreamCompleter.listeners.length, 0);
+
+      // A disposed image must not listen to the stream again.
+      await tester.pumpWidget(const TickerMode(enabled: false, child: SizedBox()));
+      await tester.pumpWidget(const TickerMode(enabled: true, child: SizedBox()));
+      expect(imageStreamCompleter.listeners.length, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Toggling loadingBuilder does not count the current frame again',
+    experimentalLeakTesting: LeakTesting.settings
+        .withIgnoredAll(), // The test leaks by design, see [_TestImageStreamCompleter].
+    (WidgetTester tester) async {
+      final streamCompleter = _TestImageStreamCompleter();
+      final imageProvider = _TestImageProvider(streamCompleter: streamCompleter);
+      int? lastFrame;
+      bool? lastWasSynchronouslyLoaded;
+      Widget frameBuilder(BuildContext context, Widget child, int? frame, bool wasSync) {
+        lastFrame = frame;
+        lastWasSynchronouslyLoaded = wasSync;
+        return child;
+      }
+
+      Widget build({required bool withLoadingBuilder}) => Image(
+        excludeFromSemantics: true,
+        image: imageProvider,
+        frameBuilder: frameBuilder,
+        loadingBuilder: withLoadingBuilder
+            ? (BuildContext context, Widget child, ImageChunkEvent? progress) => child
+            : null,
+      );
+
+      await tester.pumpWidget(build(withLoadingBuilder: false));
+      final ui.Image frame = (await tester.runAsync(() => createTestImage()))!;
+      streamCompleter.setData(imageInfo: ImageInfo(image: frame));
+      await tester.pump();
+      expect(lastFrame, 0);
+      expect(lastWasSynchronouslyLoaded, isFalse);
+
+      await tester.pumpWidget(build(withLoadingBuilder: true));
+      expect(lastFrame, 0);
+      expect(lastWasSynchronouslyLoaded, isFalse);
+
+      await tester.pumpWidget(build(withLoadingBuilder: false));
+      expect(lastFrame, 0);
+      expect(lastWasSynchronouslyLoaded, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Image follows the new TickerMode after moving to another subtree',
+    experimentalLeakTesting: LeakTesting.settings
+        .withIgnoredAll(), // The test leaks by design, see [_TestImageStreamCompleter].
+    (WidgetTester tester) async {
+      final imageStreamCompleter = _TestImageStreamCompleter();
+      final GlobalKey imageKey = GlobalKey();
+      final image = Image(
+        key: imageKey,
+        excludeFromSemantics: true,
+        image: _TestImageProvider(streamCompleter: imageStreamCompleter),
+      );
+
+      Widget build({required bool enabledA, required bool enabledB, required bool inA}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[
+              TickerMode(enabled: enabledA, child: inA ? image : const SizedBox()),
+              TickerMode(enabled: enabledB, child: inA ? const SizedBox() : image),
+            ],
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(enabledA: true, enabledB: true, inA: true));
+      final ui.Image frame = (await tester.runAsync(() => createTestImage()))!;
+      imageStreamCompleter.setData(imageInfo: ImageInfo(image: frame));
+      await tester.pump();
+      expect(imageStreamCompleter.listeners.length, 1);
+      final State<Image> state = tester.state(find.byKey(imageKey));
+
+      // Move the image from A to B.
+      await tester.pumpWidget(build(enabledA: true, enabledB: true, inA: false));
+      expect(tester.state(find.byKey(imageKey)), same(state));
+      expect(imageStreamCompleter.listeners.length, 1);
+
+      // B now controls the image.
+      await tester.pumpWidget(build(enabledA: true, enabledB: false, inA: false));
+      expect(imageStreamCompleter.listeners.length, 0);
+
+      // A no longer controls the image.
+      await tester.pumpWidget(build(enabledA: false, enabledB: true, inA: false));
+      expect(imageStreamCompleter.listeners.length, 1);
+    },
+  );
+
+  testWidgets(
+    'Image ignores old TickerMode updates during same-frame reparenting',
+    experimentalLeakTesting: LeakTesting.settings
+        .withIgnoredAll(), // The test leaks by design, see [_TestImageStreamCompleter].
+    (WidgetTester tester) async {
+      final imageStreamCompleter = _TestImageStreamCompleter();
+      final GlobalKey imageKey = GlobalKey();
+      int? lastFrame;
+      final image = Image(
+        key: imageKey,
+        excludeFromSemantics: true,
+        image: _TestImageProvider(streamCompleter: imageStreamCompleter),
+        frameBuilder: (BuildContext context, Widget child, int? frame, bool wasSync) {
+          lastFrame = frame;
+          return child;
+        },
+      );
+
+      Widget build({required bool enabledA, required bool enabledB, required bool inA}) {
+        return Directionality(
+          textDirection: TextDirection.ltr,
+          child: Column(
+            children: <Widget>[
+              TickerMode(enabled: enabledB, child: inA ? const SizedBox() : image),
+              Builder(
+                builder: (BuildContext context) =>
+                    TickerMode(enabled: enabledA, child: inA ? image : const SizedBox()),
+              ),
+            ],
+          ),
+        );
+      }
+
+      await tester.pumpWidget(build(enabledA: false, enabledB: false, inA: true));
+      final ui.Image frame0 = (await tester.runAsync(() => createTestImage()))!;
+      imageStreamCompleter.setData(imageInfo: ImageInfo(image: frame0));
+      await tester.pump();
+      expect(lastFrame, 0);
+      expect(imageStreamCompleter.listeners.length, 0);
+      final State<Image> state = tester.state(find.byKey(imageKey));
+
+      // Advance the stream while the image is paused (e.g. a shared stream).
+      final ui.Image frame1 = (await tester.runAsync(() => createTestImage(cache: false)))!;
+      imageStreamCompleter.setData(imageInfo: ImageInfo(image: frame1));
+
+      // Move the image from disabled A to disabled B while A becomes enabled in
+      // the same frame. B builds first and retakes the GlobalKey before A
+      // updates its TickerMode.
+      await tester.pumpWidget(build(enabledA: true, enabledB: false, inA: false));
+      expect(tester.takeException(), isNull);
+      expect(tester.state(find.byKey(imageKey)), same(state));
+      expect(lastFrame, 0);
+      expect(imageStreamCompleter.listeners.length, 0);
+    },
+  );
+
+  testWidgets('Cached Image mounted under TickerMode(enabled: false) survives cache eviction', (
+    WidgetTester tester,
+  ) async {
+    final provider = MemoryImage(Uint8List.fromList(kTransparentImage));
+
+    // Pre-populate ImageCache and let precacheImage release its live handle.
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() => precacheImage(provider, tester.element(find.byType(SizedBox))));
+    SchedulerBinding.instance.scheduleFrame();
+    await tester.pump();
+
+    // Mount Image while paused so addListener synchronously pauses the stream.
+    final image = Image(excludeFromSemantics: true, image: provider);
+    await tester.pumpWidget(TickerMode(enabled: false, child: image));
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+
+    // Clear ImageCache and flush the post-frame handle disposal callback.
+    PaintingBinding.instance.handleMemoryPressure();
+    SchedulerBinding.instance.scheduleFrame();
+    await tester.pump();
+
+    // Re-enabling TickerMode must re-subscribe to a still-alive completer.
+    await tester.pumpWidget(TickerMode(enabled: true, child: image));
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+  });
+
+  testWidgets('Paused Image updated to another cached image survives cache eviction', (
+    WidgetTester tester,
+  ) async {
+    final provider1 = MemoryImage(Uint8List.fromList(kTransparentImage));
+    final provider2 = MemoryImage(Uint8List.fromList(kBlueSquarePng));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      final BuildContext context = tester.element(find.byType(SizedBox));
+      await precacheImage(provider1, context);
+      await precacheImage(provider2, context);
+    });
+    SchedulerBinding.instance.scheduleFrame();
+    await tester.pump();
+
+    await tester.pumpWidget(
+      TickerMode(enabled: true, child: Image(excludeFromSemantics: true, image: provider1)),
+    );
+    await tester.pumpWidget(
+      TickerMode(enabled: false, child: Image(excludeFromSemantics: true, image: provider1)),
+    );
+
+    // Swap widget.image to another cached provider while paused.
+    final image2 = Image(excludeFromSemantics: true, image: provider2);
+    await tester.pumpWidget(TickerMode(enabled: false, child: image2));
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 50);
+
+    // Evict from ImageCache and flush the post-frame callback.
+    PaintingBinding.instance.handleMemoryPressure();
+    SchedulerBinding.instance.scheduleFrame();
+    await tester.pump();
+
+    // Re-enabling TickerMode must not throw "Stream has been disposed".
+    await tester.pumpWidget(TickerMode(enabled: true, child: image2));
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 50);
+  });
+
+  testWidgets(
+    'Paused Image switching from pending stream to cached image survives cache eviction',
+    (WidgetTester tester) async {
+      final pendingProvider = _TestImageProvider();
+      final cachedProvider = MemoryImage(Uint8List.fromList(kBlueSquarePng));
+
+      await tester.pumpWidget(const SizedBox());
+      await tester.runAsync(
+        () => precacheImage(cachedProvider, tester.element(find.byType(SizedBox))),
+      );
+      SchedulerBinding.instance.scheduleFrame();
+      await tester.pump();
+
+      // Start listening to an uncompleted stream while paused.
+      await tester.pumpWidget(
+        TickerMode(
+          enabled: false,
+          child: Image(excludeFromSemantics: true, image: pendingProvider),
+        ),
+      );
+
+      // Swap to an already-cached stream while still paused.
+      final cachedImage = Image(excludeFromSemantics: true, image: cachedProvider);
+      await tester.pumpWidget(TickerMode(enabled: false, child: cachedImage));
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 50);
+
+      // Clear ImageCache and flush the post-frame handle disposal callback.
+      PaintingBinding.instance.handleMemoryPressure();
+      SchedulerBinding.instance.scheduleFrame();
+      await tester.pump();
+
+      // Re-enabling TickerMode must keep working without throwing.
+      await tester.pumpWidget(TickerMode(enabled: true, child: cachedImage));
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 50);
+    },
+  );
+
+  testWidgets(
+    'Paused Image updated to non-equal provider for same stream keeps handle without re-listening',
+    (WidgetTester tester) async {
+      final completer = _CountingOneFrameCompleter(
+        SynchronousFuture<ImageInfo>(ImageInfo(image: image10x10.clone())),
+      );
+      final providerA = _AliasImageProvider(cacheKey: 'shared-key', tag: 1, completer: completer);
+      final providerB = _AliasImageProvider(cacheKey: 'shared-key', tag: 2, completer: completer);
+
+      await tester.pumpWidget(
+        TickerMode(enabled: true, child: Image(excludeFromSemantics: true, image: providerA)),
+      );
+      await tester.pumpWidget(
+        TickerMode(enabled: false, child: Image(excludeFromSemantics: true, image: providerA)),
+      );
+
+      final int addListenerCountWhilePaused = completer.addListenerCount;
+
+      // Update widget.image to a non-equal provider that resolves to the same
+      // cached stream while paused.
+      final imageB = Image(excludeFromSemantics: true, image: providerB);
+      await tester.pumpWidget(TickerMode(enabled: false, child: imageB));
+      expect(completer.addListenerCount, addListenerCountWhilePaused);
+
+      // Evict from ImageCache (including live references created by resolving
+      // providerB) and flush the post-frame callbacks so only _ImageState's
+      // keepAlive handle keeps the completer alive.
+      PaintingBinding.instance.handleMemoryPressure();
+      imageCache.clearLiveImages();
+      SchedulerBinding.instance.scheduleFrame();
+      await tester.pump();
+      expect(imageCache.currentSize, 0);
+      expect(imageCache.liveImageCount, 0);
+
+      // Re-enabling TickerMode should resume cleanly on the same completer.
+      await tester.pumpWidget(TickerMode(enabled: true, child: imageB));
+      expect(tester.takeException(), isNull);
+      expect(completer.addListenerCount, addListenerCountWhilePaused + 1);
+    },
+  );
+
+  testWidgets(
+    'Paused Image resolving a new cached stream in didChangeDependencies survives cache eviction',
+    (WidgetTester tester) async {
+      final provider = _DprImageProvider(image: image10x10);
+
+      // Pre-populate cache entries for both DPR 1.0 and DPR 2.0.
+      await tester.pumpWidget(const MediaQuery(data: MediaQueryData(), child: SizedBox()));
+      await tester.runAsync(() => precacheImage(provider, tester.element(find.byType(SizedBox))));
+      await tester.pumpWidget(
+        const MediaQuery(data: MediaQueryData(devicePixelRatio: 2.0), child: SizedBox()),
+      );
+      await tester.runAsync(() => precacheImage(provider, tester.element(find.byType(SizedBox))));
+      SchedulerBinding.instance.scheduleFrame();
+      await tester.pump();
+
+      final image = Image(excludeFromSemantics: true, image: provider);
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(),
+          child: TickerMode(enabled: false, child: image),
+        ),
+      );
+      expect(tester.widget<RawImage>(find.byType(RawImage)).scale, 1.0);
+
+      // Change DPR while paused so didChangeDependencies resolves a different cached stream.
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(devicePixelRatio: 2.0),
+          child: TickerMode(enabled: false, child: image),
+        ),
+      );
+      expect(tester.widget<RawImage>(find.byType(RawImage)).scale, 2.0);
+
+      PaintingBinding.instance.handleMemoryPressure();
+      SchedulerBinding.instance.scheduleFrame();
+      await tester.pump();
+
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(devicePixelRatio: 2.0),
+          child: TickerMode(enabled: true, child: image),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).scale, 2.0);
+    },
+  );
+
+  testWidgets('Paused Image survives reassemble followed by cache eviction and resume', (
+    WidgetTester tester,
+  ) async {
+    final provider = _SyncReloadingImageProvider(image: image10x10);
+    final image = Image(excludeFromSemantics: true, image: provider);
+
+    await tester.pumpWidget(TickerMode(enabled: true, child: image));
+    expect(provider.loadCount, 1);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+
+    await tester.pumpWidget(TickerMode(enabled: false, child: image));
+
+    // Hot reload evicts the image cache before calling State.reassemble().
+    PaintingBinding.instance.evict('');
+    unawaited(tester.binding.reassembleApplication());
+    await tester.pump();
+    expect(provider.loadCount, 2);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+
+    // Evict the newly resolved stream from ImageCache before resuming.
+    PaintingBinding.instance.handleMemoryPressure();
+    imageCache.clearLiveImages();
+    SchedulerBinding.instance.scheduleFrame();
+    await tester.pump();
+    expect(imageCache.currentSize, 0);
+    expect(imageCache.liveImageCount, 0);
+
+    await tester.pumpWidget(TickerMode(enabled: true, child: image));
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+  });
+
+  testWidgets('Image reparented via GlobalKey with new provider while paused works', (
+    WidgetTester tester,
+  ) async {
+    final provider1 = MemoryImage(Uint8List.fromList(kTransparentImage));
+    final provider2 = MemoryImage(Uint8List.fromList(kBlueSquarePng));
+    final GlobalKey imageKey = GlobalKey();
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      final BuildContext context = tester.element(find.byType(SizedBox));
+      await precacheImage(provider1, context);
+      await precacheImage(provider2, context);
+    });
+    SchedulerBinding.instance.scheduleFrame();
+    await tester.pump();
+
+    Widget build({required bool inA, required ImageProvider provider, required bool enabledB}) {
+      final image = Image(key: imageKey, excludeFromSemantics: true, image: provider);
+      return Directionality(
+        textDirection: TextDirection.ltr,
+        child: Column(
+          children: <Widget>[
+            TickerMode(enabled: false, child: inA ? image : const SizedBox()),
+            TickerMode(enabled: enabledB, child: inA ? const SizedBox() : image),
+          ],
+        ),
+      );
+    }
+
+    await tester.pumpWidget(build(inA: true, provider: provider1, enabledB: false));
+    final State<Image> state = tester.state(find.byKey(imageKey));
+
+    // Move the GlobalKey to B and update widget.image in the same frame.
+    await tester.pumpWidget(build(inA: false, provider: provider2, enabledB: false));
+    expect(tester.takeException(), isNull);
+    expect(tester.state(find.byKey(imageKey)), same(state));
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 50);
+
+    // Clear both cache and live references (didChangeDependencies re-resolves
+    // provider2 after didUpdateWidget) so only _ImageState keeps it alive.
+    PaintingBinding.instance.handleMemoryPressure();
+    imageCache.clearLiveImages();
+    SchedulerBinding.instance.scheduleFrame();
+    await tester.pump();
+    expect(imageCache.currentSize, 0);
+    expect(imageCache.liveImageCount, 0);
+
+    await tester.pumpWidget(build(inA: false, provider: provider2, enabledB: true));
+    expect(tester.takeException(), isNull);
+    expect(tester.widget<RawImage>(find.byType(RawImage)).image?.width, 50);
+  });
+
+  testWidgets(
     'TickerMode controls stream registration',
     experimentalLeakTesting: LeakTesting.settings
         .withIgnoredAll(), // The test leaks by design, see [_TestImageStreamCompleter].
@@ -1649,17 +2153,17 @@ void main() {
           disableAnimations = false;
         });
         await tester.pump();
-        expect(lastFrame1, 1);
+        expect(lastFrame1, 0);
         expect(lastFrame2, 0);
         expect(buildCount, 7);
         streamCompleter1.setData(imageInfo: ImageInfo(image: await nextFrame()));
         await tester.pump();
-        expect(lastFrame1, 2);
+        expect(lastFrame1, 1);
         expect(lastFrame2, 0);
         expect(buildCount, 8);
         streamCompleter1.setData(imageInfo: ImageInfo(image: await nextFrame()));
         await tester.pump();
-        expect(lastFrame1, 3);
+        expect(lastFrame1, 2);
         expect(lastFrame2, 0);
         expect(buildCount, 9);
       },
@@ -3370,4 +3874,76 @@ enum _DisableMethod {
 
   /// Use [MediaQueryData.disableAnimations].
   mediaQuery,
+}
+
+class _CountingOneFrameCompleter extends OneFrameImageStreamCompleter {
+  _CountingOneFrameCompleter(super.image);
+
+  int addListenerCount = 0;
+
+  @override
+  void addListener(ImageStreamListener listener) {
+    addListenerCount += 1;
+    super.addListener(listener);
+  }
+}
+
+@immutable
+class _AliasImageProvider extends ImageProvider<String> {
+  const _AliasImageProvider({required this.cacheKey, required this.tag, required this.completer});
+
+  final String cacheKey;
+  final int tag;
+  final ImageStreamCompleter completer;
+
+  @override
+  Future<String> obtainKey(ImageConfiguration configuration) => SynchronousFuture<String>(cacheKey);
+
+  @override
+  ImageStreamCompleter loadImage(String key, ImageDecoderCallback decode) => completer;
+
+  @override
+  bool operator ==(Object other) {
+    if (other.runtimeType != runtimeType) {
+      return false;
+    }
+    return other is _AliasImageProvider && other.cacheKey == cacheKey && other.tag == tag;
+  }
+
+  @override
+  int get hashCode => Object.hash(cacheKey, tag);
+}
+
+class _DprImageProvider extends ImageProvider<double> {
+  const _DprImageProvider({required this.image});
+
+  final ui.Image image;
+
+  @override
+  Future<double> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture<double>(configuration.devicePixelRatio ?? 1.0);
+
+  @override
+  ImageStreamCompleter loadImage(double key, ImageDecoderCallback decode) =>
+      OneFrameImageStreamCompleter(
+        SynchronousFuture<ImageInfo>(ImageInfo(image: image.clone(), scale: key)),
+      );
+}
+
+class _SyncReloadingImageProvider extends ImageProvider<Object> {
+  _SyncReloadingImageProvider({required this.image});
+
+  final ui.Image image;
+  int loadCount = 0;
+
+  @override
+  Future<Object> obtainKey(ImageConfiguration configuration) => SynchronousFuture<Object>(this);
+
+  @override
+  ImageStreamCompleter loadImage(Object key, ImageDecoderCallback decode) {
+    loadCount += 1;
+    return OneFrameImageStreamCompleter(
+      SynchronousFuture<ImageInfo>(ImageInfo(image: image.clone())),
+    );
+  }
 }

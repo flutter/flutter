@@ -219,6 +219,17 @@ et test //flutter/impeller:impeller_unittests
 
 Both `/...` and `:all` are supported as well.
 
+Arguments after `--` are passed to each test executable that is run. For
+example, to run a subset of the tests in a gtest binary:
+
+```sh
+et test //flutter/impeller:impeller_unittests -- --gtest_filter="EntityTest.*"
+```
+
+> [!NOTE]
+> If a pattern matches more than one test target, every test executable
+> receives the same arguments.
+
 > [!NOTE]
 > Support for non-C++ tests is limited. See [running Dart tests](#running-dart-tests).
 
