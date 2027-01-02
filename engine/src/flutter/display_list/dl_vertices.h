@@ -6,8 +6,10 @@
 #define FLUTTER_DISPLAY_LIST_DL_VERTICES_H_
 
 #include <memory>
+#include <mutex>
 
 #include "flutter/display_list/dl_color.h"
+#include "flutter/third_party/skia/include/core/SkVertices.h"
 
 namespace flutter {
 
@@ -277,6 +279,12 @@ class DlVertices {
     const void* base = static_cast<const void*>(this);
     return static_cast<const char*>(base) + offset;
   }
+
+  // The arrays are immutable once built. Keep one Skia representation for
+  // repeated display list playback, sharing it across raster threads.
+  friend sk_sp<SkVertices> ToSk(const std::shared_ptr<DlVertices>& vertices);
+  std::once_flag sk_vertices_once_;
+  sk_sp<SkVertices> sk_vertices_;
 
   friend class DisplayListBuilder;
 };

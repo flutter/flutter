@@ -265,6 +265,27 @@ TEST(DisplayListSkConversions, BlendColorFilterModifiesTransparency) {
 
 #undef FOR_EACH_BLEND_MODE_ENUM
 
+TEST(DisplayListSkConversions, ReuseVerticesUntilSourceIsReleased) {
+  const DlPoint points[] = {{0, 0}, {1, 0}, {0, 1}};
+  const DlColor colors[] = {DlColor::kRed(), DlColor::kGreen(),
+                            DlColor::kBlue()};
+  const uint16_t indices[] = {0, 2, 1};
+  auto source =
+      DlVertices::Make(DlVertexMode::kTriangles, 3, points, points, colors,
+                       3, indices);
+  auto converted = ToSk(source);
+  ASSERT_NE(converted, nullptr);
+  EXPECT_EQ(ToSk(source).get(), converted.get());
+  EXPECT_EQ(converted->bounds(), SkRect::MakeWH(1, 1));
+
+  auto other =
+      DlVertices::Make(DlVertexMode::kTriangles, 3, points, nullptr, nullptr);
+  EXPECT_NE(ToSk(other).get(), converted.get());
+
+  source.reset();
+  EXPECT_TRUE(converted->unique());
+}
+
 TEST(DisplayListSkConversions, ConvertWithZeroAndNegativeVerticesAndIndices) {
   std::shared_ptr<DlVertices> vertices1 = DlVertices::Make(
       DlVertexMode::kTriangles, 0, nullptr, nullptr, nullptr, 0, nullptr);

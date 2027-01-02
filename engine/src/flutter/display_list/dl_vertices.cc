@@ -11,7 +11,9 @@ namespace flutter {
 
 using Flags = DlVertices::Builder::Flags;
 
-static void DlVerticesDeleter(void* p) {
+static void DlVerticesDeleter(DlVertices* p) {
+  // Placement new in Builder requires an explicit destructor call.
+  p->~DlVertices();
   // Some of our target environments would prefer a sized delete,
   // but other target environments do not have that operator.
   // Use an unsized delete until we get better agreement in the
