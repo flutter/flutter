@@ -45,6 +45,8 @@ void PumpMessage() {
 namespace flutter {
 namespace testing {
 
+using namespace std::chrono_literals;
+
 using ::testing::_;
 using ::testing::DoAll;
 using ::testing::NiceMock;
@@ -296,31 +298,251 @@ TEST_F(FlutterWindowsEngineTest, RunDoesExpectedInitialization) {
   modifier.ReleaseEGLManager();
 }
 
-TEST_F(FlutterWindowsEngineTest, ConfiguresFrameVsync) {
+// Verifies how the engine schedules frames for a display's refresh timing.
+class FlutterWindowsEngineVsyncTest : public FlutterWindowsEngineTest {
+ protected:
+  struct Frame {
+    std::chrono::nanoseconds start;
+    std::chrono::nanoseconds target;
+  };
+
+  void SetUp() override {
+    FlutterWindowsEngineTest::SetUp();
+
+    LARGE_INTEGER frequency;
+    ASSERT_TRUE(::QueryPerformanceFrequency(&frequency));
+    ticks_per_second_ = frequency.QuadPart;
+
+    windows_proc_table_ = std::make_shared<NiceMock<MockWindowsProcTable>>();
+    ON_CALL(*windows_proc_table_, DwmGetCompositionTimingInfo)
+        .WillByDefault([this](DWM_TIMING_INFO* timing_info) {
+          EXPECT_EQ(timing_info->cbSize, sizeof(DWM_TIMING_INFO));
+          timing_info->qpcVBlank = vblank_ticks_;
+          timing_info->qpcRefreshPeriod = period_ticks_;
+          timing_info->rateRefresh = refresh_rate_;
+          return timing_result_;
+        });
+
+    FlutterWindowsEngineBuilder builder{GetContext()};
+    builder.SetWindowsProcTable(windows_proc_table_);
+    engine_ = builder.Build();
+
+    EngineModifier modifier(engine_.get());
+    modifier.embedder_api().GetCurrentTime = MOCK_ENGINE_PROC(
+        GetCurrentTime, ([this]() -> uint64_t { return now_.count(); }));
+    modifier.embedder_api().OnVsync = MOCK_ENGINE_PROC(
+        OnVsync, ([this](FLUTTER_API_SYMBOL(FlutterEngine) engine,
+                         intptr_t baton, uint64_t frame_start_time_nanos,
+                         uint64_t frame_target_time_nanos) {
+          EXPECT_EQ(baton, 1);
+          frames_.push_back(
+              {.start = std::chrono::nanoseconds(frame_start_time_nanos),
+               .target = std::chrono::nanoseconds(frame_target_time_nanos)});
+          return kSuccess;
+        }));
+  }
+
+  uint64_t ToTicks(std::chrono::milliseconds duration) const {
+    return duration.count() * ticks_per_second_ / 1000;
+  }
+
+  // Request a frame at the given time.
+  Frame RequestFrame(std::chrono::nanoseconds now) {
+    now_ = now;
+    size_t previous_frames = frames_.size();
+    engine_->OnVsync(1);
+    EXPECT_EQ(frames_.size(), previous_frames + 1);
+    return frames_.back();
+  }
+
+  std::shared_ptr<NiceMock<MockWindowsProcTable>> windows_proc_table_;
+  std::unique_ptr<FlutterWindowsEngine> engine_;
+  std::vector<Frame> frames_;
+  uint64_t ticks_per_second_ = 0;
+
+  // The timing reported by the system compositor.
+  HRESULT timing_result_ = S_OK;
+  uint64_t vblank_ticks_ = 0;
+  uint64_t period_ticks_ = 0;
+  UNSIGNED_RATIO refresh_rate_ = {};
+
+  // The engine's current time.
+  std::chrono::nanoseconds now_ = 0ns;
+};
+
+TEST_F(FlutterWindowsEngineVsyncTest, AlignsToPastVblank) {
+  vblank_ticks_ = ToTicks(100'003ms);
+  period_ticks_ = ToTicks(20ms);
+
+  Frame frame = RequestFrame(100'105ms);
+
+  EXPECT_EQ(frame.start, 100'123ms);
+  EXPECT_EQ(frame.target, 100'143ms);
+}
+
+TEST_F(FlutterWindowsEngineVsyncTest, AlignsToFutureVblank) {
+  vblank_ticks_ = ToTicks(100'063ms);
+  period_ticks_ = ToTicks(20ms);
+
+  Frame frame = RequestFrame(100'005ms);
+
+  EXPECT_EQ(frame.start, 100'023ms);
+  EXPECT_EQ(frame.target, 100'043ms);
+}
+
+// Regression test for https://github.com/flutter/flutter/issues/97334.
+TEST_F(FlutterWindowsEngineVsyncTest, IntervalJitterDoesNotShiftFrames) {
+  // The error in the interval must not be multiplied by the system's uptime.
+  std::chrono::milliseconds vblank = std::chrono::hours(24 * 10) + 3ms;
+
+  for (int jitter = -10; jitter <= 10; jitter++) {
+    vblank_ticks_ = ToTicks(vblank);
+    period_ticks_ = ToTicks(20ms) + jitter;
+    Frame frame = RequestFrame(vblank + 2ms);
+
+    EXPECT_GT(frame.start, vblank + 19ms);
+    EXPECT_LT(frame.start, vblank + 21ms);
+    vblank += 20ms;
+  }
+}
+
+TEST_F(FlutterWindowsEngineVsyncTest, UsesEveryVblankUntilIdle) {
+  vblank_ticks_ = ToTicks(100'000ms);
+  period_ticks_ = ToTicks(20ms);
+
+  EXPECT_EQ(RequestFrame(100'005ms).start, 100'020ms);
+  EXPECT_EQ(RequestFrame(100'020ms).start, 100'040ms);
+  EXPECT_EQ(RequestFrame(100'041ms).start, 100'060ms);
+
+  // The next frame is requested several v-blanks later.
+  EXPECT_EQ(RequestFrame(100'125ms).start, 100'140ms);
+}
+
+TEST_F(FlutterWindowsEngineVsyncTest, VblankJitterDoesNotRepeatFrame) {
+  vblank_ticks_ = ToTicks(100'000ms);
+  period_ticks_ = ToTicks(20ms);
+
+  Frame first = RequestFrame(100'005ms);
+  EXPECT_EQ(first.start, 100'020ms);
+
+  // The v-blank used by the first frame is now reported 1ms later. The next
+  // frame should use the next v-blank.
+  vblank_ticks_ = ToTicks(100'021ms);
+  Frame second = RequestFrame(first.start + 100us);
+  EXPECT_EQ(second.start, 100'041ms);
+  EXPECT_EQ(second.target, 100'061ms);
+}
+
+TEST_F(FlutterWindowsEngineVsyncTest, EarlierVblankDoesNotSkipFrame) {
+  vblank_ticks_ = ToTicks(100'000ms);
+  period_ticks_ = ToTicks(20ms);
+
+  Frame first = RequestFrame(100'005ms);
+  EXPECT_EQ(first.start, 100'020ms);
+
+  // The v-blank used by the first frame is now reported 1ms earlier.
+  vblank_ticks_ = ToTicks(100'019ms);
+  Frame second = RequestFrame(first.start + 100us);
+  EXPECT_EQ(second.start, 100'039ms);
+}
+
+// The task runner can run a frame's task slightly before its start time.
+TEST_F(FlutterWindowsEngineVsyncTest, EarlyWakeupDoesNotRepeatFrame) {
+  vblank_ticks_ = ToTicks(100'000ms);
+  period_ticks_ = ToTicks(20ms);
+
+  Frame first = RequestFrame(100'005ms);
+  EXPECT_EQ(first.start, 100'020ms);
+
+  Frame second = RequestFrame(first.start - 100ns);
+  EXPECT_EQ(second.start, 100'040ms);
+
+  // The v-blank is also reported slightly earlier than before.
+  vblank_ticks_ = ToTicks(100'039ms);
+  Frame third = RequestFrame(second.start - 1ms - 100ns);
+  EXPECT_EQ(third.start, 100'059ms);
+}
+
+// Some drivers report bogus refresh periods, like the refresh rate in hertz.
+TEST_F(FlutterWindowsEngineVsyncTest, BogusPeriodUsesRefreshRate) {
+  vblank_ticks_ = ToTicks(100'003ms);
+  refresh_rate_ = {.uiNumerator = 50, .uiDenominator = 1};
+
+  std::chrono::milliseconds now = 100'005ms;
+  for (uint64_t period : {uint64_t{0}, uint64_t{1}, uint64_t{50}, ToTicks(5ms),
+                          ToTicks(2'000ms), UINT64_MAX}) {
+    SCOPED_TRACE(period);
+    period_ticks_ = period;
+    Frame frame = RequestFrame(now);
+
+    EXPECT_EQ(frame.start, now + 18ms);
+    EXPECT_EQ(frame.target, now + 38ms);
+    now += 20ms;
+  }
+}
+
+TEST_F(FlutterWindowsEngineVsyncTest, BogusPeriodAndRefreshRateUsesDefault) {
+  vblank_ticks_ = ToTicks(100'003ms);
+
+  std::chrono::milliseconds now = 100'005ms;
+  for (uint64_t period : {uint64_t{0}, uint64_t{1}, uint64_t{60}, UINT64_MAX}) {
+    SCOPED_TRACE(period);
+    period_ticks_ = period;
+    Frame frame = RequestFrame(now);
+
+    EXPECT_GE(frame.start, now);
+    EXPECT_EQ(frame.target - frame.start, 16'600us);
+    now += 100ms;
+  }
+}
+
+TEST_F(FlutterWindowsEngineVsyncTest, BogusVblankUsesDefault) {
+  vblank_ticks_ = UINT64_MAX;
+  period_ticks_ = ToTicks(20ms);
+
+  Frame frame = RequestFrame(1ns);
+
+  EXPECT_EQ(frame.start, 16'600us);
+  EXPECT_EQ(frame.target, 33'200us);
+}
+
+// The engine uses the system compositor's timing without converting it to the
+// engine's clock. This is only correct if the engine's clock is
+// QueryPerformanceCounter.
+TEST_F(FlutterWindowsEngineTest, EngineClockIsQueryPerformanceCounter) {
   FlutterWindowsEngineBuilder builder{GetContext()};
   std::unique_ptr<FlutterWindowsEngine> engine = builder.Build();
+
   EngineModifier modifier(engine.get());
-  bool on_vsync_called = false;
+  modifier.embedder_api().RunsAOTCompiledDartCode = []() { return false; };
 
-  modifier.embedder_api().GetCurrentTime =
-      MOCK_ENGINE_PROC(GetCurrentTime, ([]() -> uint64_t { return 1; }));
-  modifier.embedder_api().OnVsync = MOCK_ENGINE_PROC(
-      OnVsync,
-      ([&on_vsync_called, engine_instance = engine.get()](
-           FLUTTER_API_SYMBOL(FlutterEngine) engine, intptr_t baton,
-           uint64_t frame_start_time_nanos, uint64_t frame_target_time_nanos) {
-        EXPECT_EQ(baton, 1);
-        EXPECT_EQ(frame_start_time_nanos, 16600000);
-        EXPECT_EQ(frame_target_time_nanos, 33200000);
-        on_vsync_called = true;
-        return kSuccess;
-      }));
-  modifier.SetStartTime(0);
-  modifier.SetFrameInterval(16600000);
+  // Run the engine as this changes the engine's clock to Dart's clock.
+  ASSERT_TRUE(engine->Run());
 
-  engine->OnVsync(1);
+  LARGE_INTEGER frequency;
+  LARGE_INTEGER before;
+  LARGE_INTEGER after;
+  ASSERT_TRUE(::QueryPerformanceFrequency(&frequency));
+  ASSERT_TRUE(::QueryPerformanceCounter(&before));
+  std::chrono::duration<double> engine_time =
+      std::chrono::nanoseconds(modifier.embedder_api().GetCurrentTime());
+  ASSERT_TRUE(::QueryPerformanceCounter(&after));
 
-  EXPECT_TRUE(on_vsync_called);
+  std::chrono::duration<double> qpc_before(
+      static_cast<double>(before.QuadPart) / frequency.QuadPart);
+  std::chrono::duration<double> qpc_after(static_cast<double>(after.QuadPart) /
+                                          frequency.QuadPart);
+  EXPECT_GE(engine_time, qpc_before - 1ms);
+  EXPECT_LE(engine_time, qpc_after + 1ms);
+}
+
+TEST_F(FlutterWindowsEngineVsyncTest, CompositionTimingUnavailable) {
+  timing_result_ = E_FAIL;
+
+  Frame frame = RequestFrame(1ns);
+
+  EXPECT_EQ(frame.start, 16'600us);
+  EXPECT_EQ(frame.target, 33'200us);
 }
 
 TEST_F(FlutterWindowsEngineTest, RunSkiaWithoutANGLEUsesSoftware) {

@@ -6,7 +6,10 @@
 
 #include <dwmapi.h>
 
+#include <chrono>
 #include <filesystem>
+#include <limits>
+#include <optional>
 #include <shared_mutex>
 #include <sstream>
 
@@ -39,15 +42,77 @@ namespace flutter {
 
 namespace {
 
-// Lifted from vsync_waiter_fallback.cc
-static std::chrono::nanoseconds SnapToNextTick(
+// The refresh interval to use if the system compositor's timing is unavailable.
+constexpr std::chrono::nanoseconds kDefaultFrameInterval(16600000);
+
+// The range of plausible refresh intervals. Some drivers report bogus values.
+constexpr std::chrono::nanoseconds kMinFrameInterval =
+    std::chrono::milliseconds(1);
+constexpr std::chrono::nanoseconds kMaxFrameInterval = std::chrono::seconds(1);
+
+bool IsValidFrameInterval(std::chrono::nanoseconds interval) {
+  return interval >= kMinFrameInterval && interval <= kMaxFrameInterval;
+}
+
+// Returns the first tick at or after |value|. |tick_phase| is the time of any
+// tick, and can be before or after |value|.
+std::chrono::nanoseconds SnapToNextTick(
     std::chrono::nanoseconds value,
     std::chrono::nanoseconds tick_phase,
     std::chrono::nanoseconds tick_interval) {
   std::chrono::nanoseconds offset = (tick_phase - value) % tick_interval;
-  if (offset != std::chrono::nanoseconds::zero())
-    offset = offset + tick_interval;
+  if (offset < std::chrono::nanoseconds::zero()) {
+    offset += tick_interval;
+  }
   return value + offset;
+}
+
+// Converts a duration in QueryPerformanceCounter ticks to nanoseconds.
+//
+// Returns std::nullopt if the duration is too large to be represented.
+std::optional<std::chrono::nanoseconds> QpcTicksToNanoseconds(uint64_t ticks) {
+  static const uint64_t ticks_per_second = [] {
+    // This cannot fail on Windows XP or later.
+    LARGE_INTEGER frequency;
+    ::QueryPerformanceFrequency(&frequency);
+    return static_cast<uint64_t>(frequency.QuadPart);
+  }();
+
+  // Convert whole seconds separately as |ticks * 1e9| can overflow.
+  constexpr uint64_t kMaxSeconds =
+      std::numeric_limits<int64_t>::max() / 1000000000 - 1;
+  if (ticks / ticks_per_second > kMaxSeconds) {
+    return std::nullopt;
+  }
+  return std::chrono::seconds(ticks / ticks_per_second) +
+         std::chrono::nanoseconds((ticks % ticks_per_second) * 1000000000 /
+                                  ticks_per_second);
+}
+
+// Returns the interval between v-blanks reported by the system compositor, or
+// std::nullopt if it did not report a plausible interval.
+std::optional<std::chrono::nanoseconds> GetFrameInterval(
+    const DWM_TIMING_INFO& timing_info) {
+  std::optional<std::chrono::nanoseconds> rate_interval;
+  if (timing_info.rateRefresh.uiNumerator > 0) {
+    std::chrono::nanoseconds interval(
+        uint64_t{timing_info.rateRefresh.uiDenominator} * 1000000000 /
+        timing_info.rateRefresh.uiNumerator);
+    if (IsValidFrameInterval(interval)) {
+      rate_interval = interval;
+    }
+  }
+
+  // Prefer the refresh period as it is more precise than the refresh rate.
+  // However, some drivers report a period that is far too small, like the
+  // refresh rate in hertz.
+  std::optional<std::chrono::nanoseconds> period =
+      QpcTicksToNanoseconds(timing_info.qpcRefreshPeriod);
+  if (!period || !IsValidFrameInterval(*period) ||
+      (rate_interval && *period < *rate_interval / 2)) {
+    return rate_interval;
+  }
+  return period;
 }
 
 // Creates and returns a FlutterRendererConfig that renders to the view (if any)
@@ -740,29 +805,53 @@ void FlutterWindowsEngine::RemoveView(FlutterViewId view_id) {
 void FlutterWindowsEngine::OnVsync(intptr_t baton) {
   std::chrono::nanoseconds current_time =
       std::chrono::nanoseconds(embedder_api_.GetCurrentTime());
-  std::chrono::nanoseconds frame_interval = FrameInterval();
-  auto next = SnapToNextTick(current_time, start_time_, frame_interval);
+  VsyncTiming timing = GetVsyncTiming();
+  std::chrono::nanoseconds next =
+      SnapToNextTick(current_time, timing.vblank, timing.interval);
+
+  // DWM's estimate of a v-blank's time can vary slightly between calls. The
+  // engine requests the next frame right after a frame starts, so if the
+  // v-blank that started that frame is now reported slightly later, |next|
+  // can be that same v-blank. V-blanks are a full interval apart, so if |next|
+  // is too close to the last frame's start, skip to the following v-blank to
+  // avoid starting two frames in one interval.
+  //
+  // The last frame's task can also run slightly early. In that case, |next| can
+  // be at or slightly before the last frame's start.
+  if (std::chrono::abs(next - last_frame_start_time_) < timing.interval / 2) {
+    next += timing.interval;
+  }
+  last_frame_start_time_ = next;
+
   embedder_api_.OnVsync(engine_, baton, next.count(),
-                        (next + frame_interval).count());
+                        (next + timing.interval).count());
 }
 
-std::chrono::nanoseconds FlutterWindowsEngine::FrameInterval() {
-  if (frame_interval_override_.has_value()) {
-    return frame_interval_override_.value();
-  }
-  uint64_t interval = 16600000;
-
+FlutterWindowsEngine::VsyncTiming FlutterWindowsEngine::GetVsyncTiming() const {
   DWM_TIMING_INFO timing_info = {};
   timing_info.cbSize = sizeof(timing_info);
-  HRESULT result = DwmGetCompositionTimingInfo(NULL, &timing_info);
-  if (result == S_OK && timing_info.rateRefresh.uiDenominator > 0 &&
-      timing_info.rateRefresh.uiNumerator > 0) {
-    interval = static_cast<double>(timing_info.rateRefresh.uiDenominator *
-                                   1000000000.0) /
-               static_cast<double>(timing_info.rateRefresh.uiNumerator);
+  HRESULT result =
+      windows_proc_table_->DwmGetCompositionTimingInfo(&timing_info);
+  if (SUCCEEDED(result)) {
+    // Ticks must be counted from a recent v-blank. The reported refresh period
+    // is imprecise and can change from one call to the next. Counting ticks
+    // from a distant time, like the clock's epoch, multiplies that error by the
+    // number of elapsed refreshes, causing frames to drift or jump relative to
+    // the display's actual v-blanks.
+    //
+    // The engine's clock is Dart's timeline clock, which is
+    // QueryPerformanceCounter on Windows. No clock conversion is necessary.
+    std::optional<std::chrono::nanoseconds> vblank =
+        QpcTicksToNanoseconds(timing_info.qpcVBlank);
+    std::optional<std::chrono::nanoseconds> interval =
+        GetFrameInterval(timing_info);
+    if (vblank && interval) {
+      return {.vblank = *vblank, .interval = *interval};
+    }
   }
 
-  return std::chrono::nanoseconds(interval);
+  return {.vblank = std::chrono::nanoseconds::zero(),
+          .interval = kDefaultFrameInterval};
 }
 
 FlutterWindowsView* FlutterWindowsEngine::view(FlutterViewId view_id) const {

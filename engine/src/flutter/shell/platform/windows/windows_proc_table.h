@@ -78,6 +78,14 @@ class WindowsProcTable {
   // https://learn.microsoft.com/windows/win32/api/dwmapi/nf-dwmapi-dwmflush
   virtual HRESULT DwmFlush() const;
 
+  // Retrieves the system compositor's timing information, which includes the
+  // time of a recent v-blank and the display's refresh period.
+  //
+  // See:
+  // https://learn.microsoft.com/windows/win32/api/dwmapi/nf-dwmapi-dwmgetcompositiontiminginfo
+  virtual HRESULT DwmGetCompositionTimingInfo(
+      DWM_TIMING_INFO* timing_info) const;
+
   // Loads the specified cursor resource from the executable (.exe) file
   // associated with an application instance.
   //

@@ -90,6 +90,12 @@ HRESULT WindowsProcTable::DwmFlush() const {
   return ::DwmFlush();
 }
 
+HRESULT WindowsProcTable::DwmGetCompositionTimingInfo(
+    DWM_TIMING_INFO* timing_info) const {
+  // The window handle must be null as of Windows 8.1.
+  return ::DwmGetCompositionTimingInfo(nullptr, timing_info);
+}
+
 HCURSOR WindowsProcTable::LoadCursor(HINSTANCE instance,
                                      LPCWSTR cursor_name) const {
   return ::LoadCursorW(instance, cursor_name);
