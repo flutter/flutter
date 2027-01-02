@@ -203,6 +203,12 @@ void AccessibilityBridge::OnAtomicUpdateFinished(
   // to calculate the screen bound correctly.
   for (const auto& change : changes) {
     ui::AXNode* node = change.node;
+    // A rejected update can leave a child in the tree without notifying
+    // OnNodeCreated. A successful retry may report only a changed node.
+    if (id_wrapper_map_.find(node->id()) == id_wrapper_map_.end()) {
+      // Initialize the missing delegate before CommitUpdates dispatches events.
+      OnNodeCreated(tree, node);
+    }
     const ui::AXNodeData& data = node->data();
     AccessibilityNodeId offset_container_id = -1;
     if (node->parent()) {
