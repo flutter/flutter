@@ -137,6 +137,7 @@ class PluginHandler(
                 }
 
                 copyAppBuildTypesToPlugin(project, pluginProject)
+                relocatePluginCmakeStagingDirectory(project, pluginProject)
 
                 getAndroidExtension(project).buildTypes.forEach { buildType ->
                     addEmbeddingDependencyToPlugin(project, pluginProject, buildType, engineVersion)
@@ -164,6 +165,42 @@ class PluginHandler(
                     }
                 }
             }
+        }
+
+        /**
+         * Moves the plugin's CMake build staging directory out of the plugin's project
+         * directory when the plugin relies on AGP's default location and does not
+         * configure one explicitly.
+         *
+         * Flutter plugins are built from their installed location, which for hosted
+         * plugins is inside the shared Pub cache. AGP's default staging directory
+         * (`<plugin>/android/.cxx`) would then write native build artifacts into the
+         * Pub cache, where they persist across `flutter clean` and are shared by every
+         * project that uses the plugin. The staging directory is redirected to a
+         * per-plugin directory under the consuming build's root project so the
+         * artifacts are scoped to that build. The location is deliberately outside
+         * the project's temporary `build/` directory because AGP requires staging
+         * directories to persist through clean builds.
+         */
+        private fun relocatePluginCmakeStagingDirectory(
+            appProject: Project,
+            pluginProject: Project
+        ) {
+            if (!pluginProject.hasProperty("android")) {
+                return
+            }
+            val externalNativeBuild =
+                try {
+                    getAndroidExtension(pluginProject).externalNativeBuild
+                } catch (e: IllegalStateException) {
+                    return
+                }
+            val cmake = externalNativeBuild.cmake
+            if (cmake.path == null || cmake.buildStagingDirectory != null) {
+                return
+            }
+            cmake.buildStagingDirectory =
+                File(appProject.rootDir, ".cxx/${pluginProject.name}")
         }
 
         /**

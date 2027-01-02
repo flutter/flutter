@@ -8,6 +8,7 @@ import com.android.build.api.dsl.ApplicationBuildType
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.dsl.ApplicationProductFlavor
 import com.android.build.api.dsl.Cmake
+import com.android.build.api.dsl.ExternalNativeBuild
 import com.android.build.api.dsl.LibraryBuildType
 import com.android.build.api.dsl.LibraryExtension
 import com.android.build.api.dsl.NdkBuild
@@ -112,6 +113,8 @@ fun setUpMockLibraryAndroidExtension(
         created
     }
     every { mockLibraryExtension.buildTypes } returns container
+    every { mockLibraryExtension.externalNativeBuild } returns
+        mockk<ExternalNativeBuild>(relaxed = true)
 
     every { project.extensions.findByType(LibraryExtension::class.java) } returns mockLibraryExtension
     every { project.extensions.findByName("android") } returns mockLibraryExtension
