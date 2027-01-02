@@ -819,7 +819,7 @@ class IOSSimulator extends Device {
 
     final String predicate = andP(<String>[
       'eventType = logEvent',
-      if (appName != null) 'processImagePath ENDSWITH "$appName"',
+      if (appName != null) 'processImagePath ENDSWITH "/$appName"',
       // Either from Flutter or Swift (maybe assertion or fatal error) or from the app itself.
       orP(<String>[
         'senderImagePath ENDSWITH "/Flutter"',
