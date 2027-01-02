@@ -712,7 +712,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZEWE
   ///  * Windows UWP: CoreCursorType::SizeWestEast
   ///  * Linux: ew-resize
-  ///  * macOS: resizeLeftRightCursor
+  ///  * macOS: frameResize(position: .left, directions: .all), fallback: resizeLeftRightCursor
   static const SystemMouseCursor resizeLeftRight = SystemMouseCursor._(kind: 'resizeLeftRight');
 
   /// A cursor indicating resizing an object bidirectionally from its top or
@@ -727,7 +727,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENS
   ///  * Windows UWP: CoreCursorType::SizeNorthSouth
   ///  * Linux: ns-resize
-  ///  * macOS: resizeUpDownCursor
+  ///  * macOS: frameResize(position: .top, directions: .all), fallback: resizeUpDownCursor
   static const SystemMouseCursor resizeUpDown = SystemMouseCursor._(kind: 'resizeUpDown');
 
   /// A cursor indicating resizing an object bidirectionally from its top left or
@@ -742,6 +742,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENWSE
   ///  * Windows UWP: CoreCursorType::SizeNorthwestSoutheast
   ///  * Linux: nwse-resize
+  ///  * macOS: frameResize(position: .topLeft, directions: .all)
   static const SystemMouseCursor resizeUpLeftDownRight = SystemMouseCursor._(
     kind: 'resizeUpLeftDownRight',
   );
@@ -758,6 +759,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows UWP: CoreCursorType::SizeNortheastSouthwest
   ///  * Web: nesw-resize
   ///  * Linux: nesw-resize
+  ///  * macOS: frameResize(position: .topRight, directions: .all)
   static const SystemMouseCursor resizeUpRightDownLeft = SystemMouseCursor._(
     kind: 'resizeUpRightDownLeft',
   );
@@ -773,7 +775,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENS
   ///  * Windows UWP: CoreCursorType::SizeNorthSouth
   ///  * Linux: n-resize
-  ///  * macOS: resizeUpCursor
+  ///  * macOS: frameResize(position: .top, directions: .outward), fallback: resizeUpCursor
   static const SystemMouseCursor resizeUp = SystemMouseCursor._(kind: 'resizeUp');
 
   /// A cursor indicating resizing an object from its bottom edge.
@@ -787,7 +789,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENS
   ///  * Windows UWP: CoreCursorType::SizeNorthSouth
   ///  * Linux: s-resize
-  ///  * macOS: resizeDownCursor
+  ///  * macOS: frameResize(position: .bottom, directions: .outward), fallback: resizeDownCursor
   static const SystemMouseCursor resizeDown = SystemMouseCursor._(kind: 'resizeDown');
 
   /// A cursor indicating resizing an object from its left edge.
@@ -801,7 +803,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZEWE
   ///  * Windows UWP: CoreCursorType::SizeWestEast
   ///  * Linux: w-resize
-  ///  * macOS: resizeLeftCursor
+  ///  * macOS: frameResize(position: .left, directions: .outward), fallback: resizeLeftCursor
   static const SystemMouseCursor resizeLeft = SystemMouseCursor._(kind: 'resizeLeft');
 
   /// A cursor indicating resizing an object from its right edge.
@@ -815,7 +817,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZEWE
   ///  * Windows UWP: CoreCursorType::SizeWestEast
   ///  * Linux: e-resize
-  ///  * macOS: resizeRightCursor
+  ///  * macOS: frameResize(position: .right, directions: .outward), fallback: resizeRightCursor
   static const SystemMouseCursor resizeRight = SystemMouseCursor._(kind: 'resizeRight');
 
   /// A cursor indicating resizing an object from its top-left corner.
@@ -829,6 +831,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENWSE
   ///  * Windows UWP: CoreCursorType::SizeNorthwestSoutheast
   ///  * Linux: nw-resize
+  ///  * macOS: frameResize(position: .topLeft, directions: .outward)
   static const SystemMouseCursor resizeUpLeft = SystemMouseCursor._(kind: 'resizeUpLeft');
 
   /// A cursor indicating resizing an object from its top-right corner.
@@ -842,6 +845,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENESW
   ///  * Windows UWP: CoreCursorType::SizeNortheastSouthwest
   ///  * Linux: ne-resize
+  ///  * macOS: frameResize(position: .topRight, directions: .outward)
   static const SystemMouseCursor resizeUpRight = SystemMouseCursor._(kind: 'resizeUpRight');
 
   /// A cursor indicating resizing an object from its bottom-left corner.
@@ -855,6 +859,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENESW
   ///  * Windows UWP: CoreCursorType::SizeNortheastSouthwest
   ///  * Linux: sw-resize
+  ///  * macOS: frameResize(position: .bottomLeft, directions: .outward)
   static const SystemMouseCursor resizeDownLeft = SystemMouseCursor._(kind: 'resizeDownLeft');
 
   /// A cursor indicating resizing an object from its bottom-right corner.
@@ -868,6 +873,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENWSE
   ///  * Windows UWP: CoreCursorType::SizeNorthwestSoutheast
   ///  * Linux: se-resize
+  ///  * macOS: frameResize(position: .bottomRight, directions: .outward)
   static const SystemMouseCursor resizeDownRight = SystemMouseCursor._(kind: 'resizeDownRight');
 
   /// A cursor indicating resizing a column, or an item horizontally.
@@ -882,7 +888,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZEWE
   ///  * Windows UWP: CoreCursorType::SizeWestEast
   ///  * Linux: col-resize
-  ///  * macOS: resizeLeftRightCursor
+  ///  * macOS: columnResizeCursor
   static const SystemMouseCursor resizeColumn = SystemMouseCursor._(kind: 'resizeColumn');
 
   /// A cursor indicating resizing a row, or an item vertically.
@@ -897,7 +903,7 @@ abstract final class SystemMouseCursors {
   ///  * Windows: IDC_SIZENS
   ///  * Windows UWP: CoreCursorType::SizeNorthSouth
   ///  * Linux: row-resize
-  ///  * macOS: resizeUpDownCursor
+  ///  * macOS: rowResizeCursor
   static const SystemMouseCursor resizeRow = SystemMouseCursor._(kind: 'resizeRow');
 
   // OTHER OPERATIONS
@@ -911,6 +917,7 @@ abstract final class SystemMouseCursors {
   ///  * Android: TYPE_ZOOM_IN
   ///  * Web: zoom-in
   ///  * Linux: zoom-in
+  ///  * macOS: zoomInCursor
   static const SystemMouseCursor zoomIn = SystemMouseCursor._(kind: 'zoomIn');
 
   /// A cursor indicating zooming out.
@@ -922,5 +929,6 @@ abstract final class SystemMouseCursors {
   ///  * Android: TYPE_ZOOM_OUT
   ///  * Web: zoom-out
   ///  * Linux: zoom-out
+  ///  * macOS: zoomOutCursor
   static const SystemMouseCursor zoomOut = SystemMouseCursor._(kind: 'zoomOut');
 }

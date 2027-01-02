@@ -34,7 +34,7 @@ static NSCursor* GetCursorForKind(NSString* kind) {
   }
 
   if (systemCursors == nil) {
-    systemCursors = @{
+    NSMutableDictionary* cursors = [@{
       @"alias" : [NSCursor dragLinkCursor],
       @"basic" : [NSCursor arrowCursor],
       @"click" : [NSCursor pointingHandCursor],
@@ -56,7 +56,52 @@ static NSCursor* GetCursorForKind(NSString* kind) {
       @"resizeUp" : [NSCursor resizeUpCursor],
       @"resizeUpDown" : [NSCursor resizeUpDownCursor],
       @"verticalText" : [NSCursor IBeamCursorForVerticalLayout],
-    };
+    } mutableCopy];
+
+    if (@available(macOS 15.0, *)) {
+      cursors[@"resizeLeftRight"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionLeft
+                                     inDirections:NSCursorFrameResizeDirectionsAll];
+      cursors[@"resizeUpDown"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionTop
+                                     inDirections:NSCursorFrameResizeDirectionsAll];
+      cursors[@"resizeUpLeftDownRight"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionTopLeft
+                                     inDirections:NSCursorFrameResizeDirectionsAll];
+      cursors[@"resizeUpRightDownLeft"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionTopRight
+                                     inDirections:NSCursorFrameResizeDirectionsAll];
+      cursors[@"resizeUp"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionTop
+                                     inDirections:NSCursorFrameResizeDirectionsOutward];
+      cursors[@"resizeDown"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionBottom
+                                     inDirections:NSCursorFrameResizeDirectionsOutward];
+      cursors[@"resizeLeft"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionLeft
+                                     inDirections:NSCursorFrameResizeDirectionsOutward];
+      cursors[@"resizeRight"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionRight
+                                     inDirections:NSCursorFrameResizeDirectionsOutward];
+      cursors[@"resizeUpLeft"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionTopLeft
+                                     inDirections:NSCursorFrameResizeDirectionsOutward];
+      cursors[@"resizeUpRight"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionTopRight
+                                     inDirections:NSCursorFrameResizeDirectionsOutward];
+      cursors[@"resizeDownLeft"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionBottomLeft
+                                     inDirections:NSCursorFrameResizeDirectionsOutward];
+      cursors[@"resizeDownRight"] =
+          [NSCursor frameResizeCursorFromPosition:NSCursorFrameResizePositionBottomRight
+                                     inDirections:NSCursorFrameResizeDirectionsOutward];
+      cursors[@"resizeColumn"] = [NSCursor columnResizeCursor];
+      cursors[@"resizeRow"] = [NSCursor rowResizeCursor];
+      cursors[@"zoomIn"] = [NSCursor zoomInCursor];
+      cursors[@"zoomOut"] = [NSCursor zoomOutCursor];
+    }
+
+    systemCursors = [cursors copy];
   }
   NSCursor* result = [systemCursors objectForKey:kind];
   if (result == nil) {
