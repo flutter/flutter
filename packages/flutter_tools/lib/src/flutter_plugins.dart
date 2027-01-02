@@ -1413,16 +1413,23 @@ void _createPlatformPluginSymlinks(
     // points to an outdated target, it must be cleaned up before creating the
     // new link to avoid FileSystemException collisions (such as
     // ERROR_ALREADY_EXISTS on Windows or EEXIST on POSIX).
-    final FileSystemEntityType entityType = link.fileSystem.typeSync(link.path, followLinks: false);
-    if (entityType == FileSystemEntityType.link) {
+    bool linkPointsToExpectedTarget() {
       try {
         final String target = link.targetSync();
-        if (link.fileSystem.path.canonicalize(target) == link.fileSystem.path.canonicalize(path) &&
-            link.existsSync()) {
-          continue;
-        }
+        return link.fileSystem.path.canonicalize(target) ==
+                link.fileSystem.path.canonicalize(path) &&
+            link.existsSync();
       } on FileSystemException {
-        // Fall through to delete and recreate if resolving target throws.
+        // Resolving the target can fail for a stale entry; treat it as
+        // not pointing at the expected target so it gets recreated.
+        return false;
+      }
+    }
+
+    final FileSystemEntityType entityType = link.fileSystem.typeSync(link.path, followLinks: false);
+    if (entityType == FileSystemEntityType.link) {
+      if (linkPointsToExpectedTarget()) {
+        continue;
       }
       ErrorHandlingFileSystem.deleteIfExists(link);
     } else if (entityType != FileSystemEntityType.notFound) {
@@ -1431,8 +1438,34 @@ void _createPlatformPluginSymlinks(
     try {
       link.createSync(path);
     } on FileSystemException catch (e) {
-      handleSymlinkException(e, platform: platform, os: os, destination: link.path, source: path);
-      rethrow;
+      if (e.osError?.errorCode != kSystemCodeAlreadyExists && e.osError?.errorCode != kSystemCodeExistsPosix) {
+        handleSymlinkException(e, platform: platform, os: os, destination: link.path, source: path);
+        rethrow;
+      }
+      // Another process (for example a concurrent `flutter` invocation)
+      // created an entry at link.path between the inspection above and
+      // link creation: ERROR_ALREADY_EXISTS on Windows, EEXIST on POSIX.
+      // If the competing entry is already the correct link there is
+      // nothing to do; otherwise remove it and retry creation once
+      // instead of failing with an unhandled FileSystemException. See
+      // https://github.com/flutter/flutter/issues/199693.
+      if (linkPointsToExpectedTarget()) {
+        continue;
+      }
+      final FileSystemEntityType racingType = link.fileSystem.typeSync(
+        link.path,
+        followLinks: false,
+      );
+      ErrorHandlingFileSystem.deleteIfExists(
+        link,
+        recursive: racingType == FileSystemEntityType.directory,
+      );
+      try {
+        link.createSync(path);
+      } on FileSystemException catch (e) {
+        handleSymlinkException(e, platform: platform, os: os, destination: link.path, source: path);
+        rethrow;
+      }
     }
   }
 }
