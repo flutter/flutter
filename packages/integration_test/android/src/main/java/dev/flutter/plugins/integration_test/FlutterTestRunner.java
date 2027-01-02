@@ -76,6 +76,23 @@ public class FlutterTestRunner extends Runner {
       throw new IllegalThreadStateException("Unable to get test results");
     }
 
+    // JUnitCore fires testRunStarted with getDescription() before run() is
+    // invoked, which fixes the expected test count reported through the
+    // numtests instrumentation status before this method executes. That
+    // description contains a single "Flutter Tests" entry, while the Dart
+    // tests are only known once the suite has finished. Fire testRunStarted
+    // again with a suite description containing every Dart test so that
+    // listeners such as AndroidJUnitRunner's InstrumentationResultPrinter
+    // update the expected count to match the number of tests reported below.
+    // Without this, Android Test Orchestrator reports a run-count mismatch
+    // (for example, "Tests found: 1, Tests run: 10") and fails the run even
+    // when every test passed.
+    Description suiteDescription = Description.createSuiteDescription(testClass);
+    for (String name : results.keySet()) {
+      suiteDescription.addChild(Description.createTestDescription(testClass, name));
+    }
+    notifier.fireTestRunStarted(suiteDescription);
+
     for (String name : results.keySet()) {
       Description d = Description.createTestDescription(testClass, name);
       notifier.fireTestStarted(d);
