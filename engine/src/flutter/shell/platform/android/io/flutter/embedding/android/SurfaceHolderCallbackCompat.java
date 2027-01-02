@@ -4,6 +4,8 @@
 
 package io.flutter.embedding.android;
 
+import android.os.Handler;
+import android.os.Looper;
 import android.view.SurfaceHolder;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -13,6 +15,7 @@ import io.flutter.Build;
 import io.flutter.Log;
 import io.flutter.embedding.engine.renderer.FlutterRenderer;
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class SurfaceHolderCallbackCompat implements SurfaceHolder.Callback2 {
 
@@ -138,30 +141,78 @@ public class SurfaceHolderCallbackCompat implements SurfaceHolder.Callback2 {
     */
   }
 
+  /**
+   * Maximum time to wait for the Flutter UI to display a frame before completing a redraw
+   * anyway. Android 14 and above bound this wait themselves (SurfaceSyncGroup gives up after
+   * about a second), but Android 13 has no such timeout, so without a bound here a delayed or
+   * missing frame leaves the window in DRAW_PENDING and can cause "Application does not have a
+   * focused window" ANRs. See https://github.com/flutter/flutter/issues/195680.
+   */
+  @VisibleForTesting static final long REDRAW_COMPLETION_TIMEOUT_MILLIS = 1000;
+
+  /**
+   * Runs {@code finishDrawing} exactly once, either when the Flutter UI displays a frame or
+   * when {@link #REDRAW_COMPLETION_TIMEOUT_MILLIS} elapses, whichever comes first.
+   */
+  private class RedrawCompletionCallback implements FlutterUiDisplayListener {
+    private final Runnable finishDrawing;
+    private final AtomicBoolean finished = new AtomicBoolean(false);
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable timeout =
+        new Runnable() {
+          @Override
+          public void run() {
+            complete();
+          }
+        };
+    private FlutterRenderer renderer;
+
+    RedrawCompletionCallback(Runnable finishDrawing) {
+      this.finishDrawing = finishDrawing;
+    }
+
+    void start(FlutterRenderer flutterRenderer) {
+      renderer = flutterRenderer;
+      renderer.addIsDisplayingFlutterUiListener(this);
+      handler.postDelayed(timeout, REDRAW_COMPLETION_TIMEOUT_MILLIS);
+    }
+
+    @Override
+    public void onFlutterUiDisplayed() {
+      complete();
+    }
+
+    @Override
+    public void onFlutterUiNoLongerDisplayed() {
+      // no-op
+    }
+
+    private void complete() {
+      if (!finished.compareAndSet(false, true)) {
+        return;
+      }
+      handler.removeCallbacks(timeout);
+      if (renderer != null) {
+        renderer.removeIsDisplayingFlutterUiListener(this);
+      }
+      finishDrawing.run();
+    }
+  }
+
   @Override
   @RequiresApi(api = Build.API_LEVELS.API_26)
   public void surfaceRedrawNeededAsync(
       @NonNull SurfaceHolder holder, @NonNull Runnable finishDrawing) {
     Log.v(TAG, "SurfaceHolder.Callback2.surfaceRedrawNeededAsync()");
     if (flutterRenderer == null) {
+      // With no renderer no frame will ever be produced, so complete the redraw
+      // immediately instead of leaving Android waiting indefinitely.
+      finishDrawing.run();
       return;
     }
-    // Run `finishDrawing` when the Flutter UI is ready to display.
-    flutterRenderer.addIsDisplayingFlutterUiListener(
-        new FlutterUiDisplayListener() {
-          @Override
-          public void onFlutterUiDisplayed() {
-            finishDrawing.run();
-            if (flutterRenderer != null) {
-              flutterRenderer.removeIsDisplayingFlutterUiListener(this);
-            }
-          }
-
-          @Override
-          public void onFlutterUiNoLongerDisplayed() {
-            // no-op
-          }
-        });
+    // Run `finishDrawing` when the Flutter UI is ready to display, or after a
+    // bounded timeout if no frame is produced in time.
+    new RedrawCompletionCallback(finishDrawing).start(flutterRenderer);
   }
 
   /**
