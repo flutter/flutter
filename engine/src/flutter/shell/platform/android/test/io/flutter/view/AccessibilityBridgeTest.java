@@ -1702,6 +1702,73 @@ public class AccessibilityBridgeTest {
   }
 
   @Test
+  public void itDoesNotSendSelectedEventWhenAdjustableNodeGainsAccessibilityFocus() {
+    BasicMessageChannel mockChannel = mock(BasicMessageChannel.class);
+    AccessibilityChannel accessibilityChannel =
+        new AccessibilityChannel(mockChannel, mock(FlutterJNI.class));
+
+    AccessibilityViewEmbedder mockViewEmbedder = mock(AccessibilityViewEmbedder.class);
+    AccessibilityManager mockManager = mock(AccessibilityManager.class);
+    View mockRootView = mock(View.class);
+    Context context = mock(Context.class);
+    when(mockRootView.getContext()).thenReturn(context);
+    when(context.getPackageName()).thenReturn("test");
+    AccessibilityBridge accessibilityBridge =
+        setUpBridge(
+            /* rootAccessibilityView= */ mockRootView,
+            /* accessibilityChannel= */ accessibilityChannel,
+            /* accessibilityManager= */ mockManager,
+            /* contentResolver= */ null,
+            /* accessibilityViewEmbedder= */ mockViewEmbedder,
+            /* platformViewsAccessibilityDelegate= */ null);
+
+    ViewParent mockParent = mock(ViewParent.class);
+    when(mockRootView.getParent()).thenReturn(mockParent);
+    when(mockManager.isEnabled()).thenReturn(true);
+
+    List<AccessibilityEvent> events = new ArrayList<>();
+    when(mockParent.requestSendAccessibilityEvent(
+            eq(mockRootView), any(AccessibilityEvent.class)))
+        .thenAnswer(
+            invocation -> {
+              events.add((AccessibilityEvent) invocation.getArguments()[1]);
+              return true;
+            });
+
+    TestSemanticsNode root = new TestSemanticsNode();
+    root.id = 0;
+    root.label = "root";
+
+    TestSemanticsNode adjustable = new TestSemanticsNode();
+    adjustable.id = 1;
+    adjustable.label = "adjustable";
+    adjustable.addAction(AccessibilityBridge.Action.INCREASE);
+    adjustable.addAction(AccessibilityBridge.Action.DECREASE);
+    root.addChild(adjustable);
+
+    root.toUpdate().sendUpdateToBridge(accessibilityBridge);
+    events.clear();
+
+    accessibilityBridge.performAction(
+        1, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+
+    // Gaining accessibility focus must not emit TYPE_VIEW_SELECTED: TalkBack
+    // builds a speech request for both TYPE_VIEW_ACCESSIBILITY_FOCUSED and
+    // TYPE_VIEW_SELECTED, which makes it announce adjustable nodes twice.
+    assertTrue(
+        events.stream()
+            .noneMatch(
+                event -> event.getEventType() == AccessibilityEvent.TYPE_VIEW_SELECTED));
+    assertEquals(
+        1,
+        events.stream()
+            .filter(
+                event ->
+                    event.getEventType() == AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED)
+            .count());
+  }
+
+  @Test
   public void itClearsFocusedNodeBeforeSendingEvent() {
     BasicMessageChannel mockChannel = mock(BasicMessageChannel.class);
     AccessibilityChannel accessibilityChannel =
