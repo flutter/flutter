@@ -5,12 +5,9 @@
 import 'dart:async';
 
 import 'package:meta/meta.dart';
-import 'package:unified_analytics/unified_analytics.dart';
 import 'package:vm_service/vm_service.dart';
 
 import '../android/android_device.dart';
-import '../application_package.dart';
-import '../asset.dart';
 import '../base/common.dart';
 import '../base/file_system.dart';
 import '../base/io.dart';
@@ -19,21 +16,16 @@ import '../base/net.dart';
 import '../base/signals.dart';
 import '../base/terminal.dart';
 import '../build_info.dart';
-import '../build_system/build_system.dart';
-import '../build_system/build_targets.dart';
 import '../compile.dart';
-import '../context/tool_context.dart';
 import '../convert.dart';
 import '../daemon.dart';
 import '../device.dart';
 import '../device_port_forwarder.dart';
 import '../device_vm_service_discovery_for_attach.dart';
-import '../features.dart';
 import '../hook_runner.dart' show FlutterHookRunner;
 import '../ios/devices.dart';
 import '../ios/simulators.dart';
 import '../macos/macos_ipad_device.dart';
-import '../macos/xcode.dart';
 import '../mdns_discovery.dart';
 import '../project.dart';
 import '../resident_runner.dart';
@@ -42,6 +34,10 @@ import '../run_hot.dart';
 import '../runner/flutter_command.dart';
 import '../vmservice.dart';
 import 'daemon.dart';
+
+/// Dependencies required by [AttachCommand].
+abstract interface class AttachCommandContext
+    implements AppDaemonContext, TargetDevicesCommandContext {}
 
 /// A Flutter-command that attaches to applications that have been launched
 /// without `flutter run`.
@@ -68,17 +64,10 @@ import 'daemon.dart';
 ///
 /// To attach to a flutter mod running on a fuchsia device, `--module` must
 /// also be provided.
-class AttachCommand extends FlutterCommand<FlutterCommandContext>
-    with TargetDevicesCommandMixin<FlutterCommandContext> {
+class AttachCommand extends FlutterCommand<AttachCommandContext>
+    with TargetDevicesCommandMixin<AttachCommandContext> {
   AttachCommand({
-    required this._assetBundleFactory,
-    required this._buildSystem,
-    required this._buildTargets,
-    required this._devtoolsLauncher,
     required super.context,
-    required this._xcode,
-    super.applicationPackages,
-    this._flutterHookRunner,
     HotRunnerFactory? hotRunnerFactory,
     HttpClientFactory? httpClientFactory,
     super.verboseHelp = false,
@@ -156,16 +145,8 @@ class AttachCommand extends FlutterCommand<FlutterCommandContext>
   static const _vmServiceVersionMethod = 'getVersion';
   static const _vmServiceVersionType = 'Version';
 
-  final AssetBundleFactory _assetBundleFactory;
-  final DevtoolsLauncher _devtoolsLauncher;
-  final FlutterHookRunner? _flutterHookRunner;
   final HotRunnerFactory _hotRunnerFactory;
   final HttpClientFactory _httpClientFactory;
-  final BuildSystem _buildSystem;
-  final BuildTargets _buildTargets;
-  final Xcode? _xcode;
-
-  ToolContext get toolContext => context.toolContext;
 
   @override
   final name = 'attach';
@@ -289,7 +270,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
       // However we exited from the runner, ensure the terminal has line mode
       // and echo mode enabled before we return the user to the shell.
       try {
-        toolContext.terminal.singleCharMode = false;
+        context.terminal.singleCharMode = false;
       } on StdinException {
         // Do nothing, if the STDIN handle is no longer available, there is nothing actionable for us to do at this point
       }
@@ -299,12 +280,12 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   }
 
   Future<void> _attach({required Device device}) async {
-    final ToolContext(
+    final AttachCommandContext(
       :Logger logger,
       :ProcessInfo processInfo,
       :Signals signals,
       :Terminal terminal,
-    ) = toolContext;
+    ) = context;
     terminal.usesTerminalUi = true;
     final ResidentRunner runner = await _discoverVmServiceAndCreateResidentRunner(device: device);
     final onAppStart = Completer<void>.sync();
@@ -333,26 +314,17 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   }
 
   Future<void> _attachDaemon({required Device device}) async {
-    final ToolContext(:FileSystem fs, :Logger logger, :Stdio stdio) = toolContext;
+    final AttachCommandContext(:FileSystem fs, :Logger logger, :Stdio stdio) = context;
     final daemon = Daemon(
       DaemonConnection(
         daemonStreams: DaemonStreams.fromStdio(stdio, logger: logger),
         logger: logger,
       ),
-      analytics: analytics,
-      applicationPackageFactory: applicationPackages,
-      assetBundleFactory: _assetBundleFactory,
-      buildSystem: _buildSystem,
-      buildTargets: _buildTargets,
-      devtoolsLauncher: _devtoolsLauncher,
-      flutterHookRunner: _flutterHookRunner,
-      toolContext: toolContext,
-      xcode: _xcode,
+      context: context,
       notifyingLogger: (logger is NotifyingLogger)
           ? logger
           : NotifyingLogger(verbose: logger.isVerbose, parent: logger),
       logToStdout: true,
-      featureFlags: this.runner!.featureFlags,
     );
 
     final ResidentRunner runner = await _discoverVmServiceAndCreateResidentRunner(device: device);
@@ -387,7 +359,7 @@ known, it can be explicitly provided to attach via the command-line, e.g.
   ResidentCompilerFactory get residentCompilerFactory => const ResidentCompilerFactory();
 
   Future<ResidentRunner> _discoverVmServiceAndCreateResidentRunner({required Device device}) async {
-    final ToolContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = toolContext;
+    final AttachCommandContext(:FileSystem fs, :FlutterProjectFactory projectFactory) = context;
     final Future<Uri> vmServiceUri = _discoverVmService(device: device);
     vmServiceUri.ignore();
 
@@ -395,10 +367,10 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 
     final FlutterDevice flutterDevice = await device.createFlutterDevice(
       buildInfo: buildInfo,
+      context: context,
       flutterProject: projectFactory.fromDirectory(fs.currentDirectory),
       residentCompilerFactory: residentCompilerFactory,
       targetModelOverride: TargetModel(getValue(DebuggingOptionDescriptors.fuchsiaTargetModel)),
-      toolContext: toolContext,
       userIdentifier: userIdentifier,
     );
     flutterDevice.vmServiceUri = vmServiceUri;
@@ -421,39 +393,25 @@ known, it can be explicitly provided to attach via the command-line, e.g.
     return buildInfo.isDebug
         ? _hotRunnerFactory.build(
             flutterDevices,
+            context: context,
             target: targetFile,
             debuggingOptions: debuggingOptions,
             projectRootPath: getValue(DebuggingOptionDescriptors.projectRoot),
             dillOutputPath: getValue(BuildInfoOptions.outputDill),
             nativeAssetsYamlFile: getValue(BuildInfoOptions.nativeAssetsYamlFile),
-            analytics: analytics,
-            applicationPackageFactory: applicationPackages,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            dartBuilder: _flutterHookRunner,
-            featureFlags: runner!.featureFlags,
-            toolContext: toolContext,
-            xcode: _xcode,
+            dartBuilder: context.flutterHookRunner,
           )
         : ColdRunner(
             flutterDevices,
+            context: context,
             target: targetFile,
             debuggingOptions: debuggingOptions,
-            dartBuilder: _flutterHookRunner,
-            analytics: analytics,
-            applicationPackageFactory: applicationPackages,
-            assetBundleFactory: _assetBundleFactory,
-            buildSystem: _buildSystem,
-            buildTargets: _buildTargets,
-            featureFlags: runner!.featureFlags,
-            toolContext: toolContext,
-            xcode: _xcode,
+            dartBuilder: context.flutterHookRunner,
           );
   }
 
   Future<Uri> _discoverVmService({required Device device}) async {
-    final Logger logger = toolContext.logger;
+    final Logger logger = context.logger;
     final bool usesIpv6 = ipv6!;
     final String ipv6Loopback = InternetAddress.loopbackIPv6.address;
     final String ipv4Loopback = InternetAddress.loopbackIPv4.address;
@@ -623,16 +581,9 @@ known, it can be explicitly provided to attach via the command-line, e.g.
 class HotRunnerFactory {
   HotRunner build(
     List<FlutterDevice> devices, {
-    required Analytics analytics,
-    required ApplicationPackageFactory applicationPackageFactory,
-    required AssetBundleFactory assetBundleFactory,
-    required BuildSystem buildSystem,
-    required BuildTargets buildTargets,
+    required ResidentRunnerContext context,
     required DebuggingOptions debuggingOptions,
-    required FeatureFlags featureFlags,
     required String target,
-    required ToolContext toolContext,
-    required Xcode? xcode,
     File? applicationBinary,
     bool benchmarkMode = false,
     FlutterHookRunner? dartBuilder,
@@ -643,16 +594,9 @@ class HotRunnerFactory {
     bool stayResident = true,
   }) => HotRunner(
     devices,
-    analytics: analytics,
-    applicationPackageFactory: applicationPackageFactory,
-    assetBundleFactory: assetBundleFactory,
-    buildSystem: buildSystem,
-    buildTargets: buildTargets,
+    context: context,
     debuggingOptions: debuggingOptions,
-    featureFlags: featureFlags,
     target: target,
-    toolContext: toolContext,
-    xcode: xcode,
     benchmarkMode: benchmarkMode,
     applicationBinary: applicationBinary,
     hostIsIde: hostIsIde,

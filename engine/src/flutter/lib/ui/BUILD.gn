@@ -321,6 +321,25 @@ if (enable_unittests) {
         "//flutter/shell/gpu:gpu_surface_gl",
       ]
     }
+
+    if (impeller_enable_vulkan && !is_fuchsia) {
+      sources += [ "impeller_vulkan_without_surface_unittests.cc" ]
+
+      deps += [
+        "//flutter/impeller/entity:entity_shaders",
+        "//flutter/impeller/entity:framebuffer_blend_entity_shaders",
+        "//flutter/impeller/entity:modern_entity_shaders",
+        "//flutter/impeller/renderer:compute_shaders",
+      ]
+
+      # The test loads the Vulkan loader at runtime, which `run_tests.py`
+      # points at the SwiftShader ICD with `VK_DRIVER_FILES`. Statically
+      # linking SwiftShader crashes on Linux and Windows.
+      data_deps = [
+        "//flutter/third_party/swiftshader",
+        "//flutter/third_party/vulkan-deps/vulkan-loader/src:libvulkan",
+      ]
+    }
   }
 
   source_set("display_list_deferred_image_unittests") {

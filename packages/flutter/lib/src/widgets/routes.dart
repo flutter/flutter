@@ -243,7 +243,7 @@ abstract class TransitionRoute<T> extends OverlayRoute<T> implements PredictiveB
 
   /// Called to create the animation that exposes the current progress of
   /// the transition controlled by the animation controller created by
-  /// [createAnimationController()].
+  /// [createAnimationController].
   Animation<double> createAnimation() {
     assert(!debugTransitionCompleted(), 'Cannot reuse a $runtimeType after disposing it.');
     assert(_controller != null);
@@ -1418,7 +1418,7 @@ abstract class ModalRoute<T> extends TransitionRoute<T> with LocalHistoryRoute<T
   /// popping the route will not yield the same route, i.e. if the route's
   /// [willHandlePopInternally] property is false.
   ///
-  /// This function is typically used with [Navigator.popUntil()].
+  /// This function is typically used with [Navigator.popUntil].
   static RoutePredicate withName(String name) {
     return (Route<dynamic> route) {
       return !route.willHandlePopInternally && route is ModalRoute && route.settings.name == name;

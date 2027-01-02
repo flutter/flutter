@@ -8,8 +8,11 @@
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterSurface.h"
 #import "flutter/shell/platform/darwin/macos/framework/Source/FlutterSurfaceManager.h"
 
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #include "flutter/testing/testing.h"
 #include "gtest/gtest.h"
+
+FLUTTER_ASSERT_ARC
 
 @interface TestView : NSView <FlutterSurfaceManagerDelegate>
 

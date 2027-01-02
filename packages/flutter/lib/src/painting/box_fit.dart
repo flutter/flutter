@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+/// @docImport 'dart:ui' as ui;
+///
 /// @docImport 'package:flutter/widgets.dart';
 ///
 /// @docImport 'box_decoration.dart';
@@ -122,7 +124,7 @@ class FittedSizes {
 ///
 /// {@tool snippet}
 ///
-/// This function paints a [dart:ui.Image] `image` onto the [Rect] `outputRect` on a
+/// This function paints a [ui.Image] `image` onto the [Rect] `outputRect` on a
 /// [Canvas] `canvas`, using a [Paint] `paint`, applying the [BoxFit] algorithm
 /// `fit`:
 ///

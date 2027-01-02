@@ -238,14 +238,36 @@ void _withScopedFontList(
   });
 }
 
-class SkwasmNativeTextStyle extends SkwasmObjectWrapper<RawTextStyle> {
-  SkwasmNativeTextStyle(TextStyleHandle handle)
-    : super(handle, (TextStyleHandle h) => textStyleDispose(h), 'TextStyle');
+/// A wrapper for a native Skwasm text style handle.
+class SkwasmNativeTextStyle {
+  SkwasmNativeTextStyle(this._handle);
 
+  /// Creates a native text style initialized with default Skia values.
   factory SkwasmNativeTextStyle.defaultTextStyle() => SkwasmNativeTextStyle(textStyleCreate());
 
+  final TextStyleHandle _handle;
+  bool _isDisposed = false;
+
+  /// The native pointer to the text style inside the Skwasm module.
+  TextStyleHandle get handle {
+    assert(!_isDisposed);
+    return _handle;
+  }
+
+  /// Returns a newly allocated native copy of this text style.
   SkwasmNativeTextStyle copy() {
     return SkwasmNativeTextStyle(textStyleCopy(handle));
+  }
+
+  /// Releases the underlying native text style handle.
+  ///
+  /// Safe to call more than once; subsequent calls are no-ops.
+  void dispose() {
+    if (_isDisposed) {
+      return;
+    }
+    _isDisposed = true;
+    textStyleDispose(_handle);
   }
 }
 

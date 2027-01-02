@@ -38,7 +38,6 @@ export 'engine/canvaskit/fonts.dart';
 export 'engine/canvaskit/image.dart';
 export 'engine/canvaskit/image_filter.dart';
 export 'engine/canvaskit/mask_filter.dart';
-export 'engine/canvaskit/native_memory.dart';
 export 'engine/canvaskit/painting.dart';
 export 'engine/canvaskit/path.dart';
 export 'engine/canvaskit/path_metrics.dart';

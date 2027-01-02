@@ -243,7 +243,7 @@ bool isSingleButton(int buttons) => buttons != 0 && (smallestButton(buttons) == 
 ///
 /// See also:
 ///
-///  * [dart:ui.FlutterView.devicePixelRatio], which defines the device's
+///  * [FlutterView.devicePixelRatio], which defines the device's
 ///    current resolution.
 ///  * [Listener], a widget that calls callbacks in response to common pointer
 ///    events.

@@ -8,7 +8,10 @@
 
 #include "flutter/fml/message_loop.h"
 #include "flutter/fml/thread.h"
+#import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
+
+FLUTTER_ASSERT_ARC
 
 // Set the thread to user-interactive QoS to match the real value used in
 // the actual embedder.

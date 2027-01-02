@@ -33,6 +33,18 @@ Future<void> main() async {
         );
       });
 
+      // Convert to a legacy ephemeral module by removing iosEphemeral: false and deleting ios/.
+      final pubspec = File(path.join(projectDir.path, 'pubspec.yaml'));
+      String content = await pubspec.readAsString();
+      if (!content.contains('    iosEphemeral: false\n')) {
+        return TaskResult.failure('Expected module pubspec.yaml to contain "iosEphemeral: false".');
+      }
+      content = content.replaceFirst('    iosEphemeral: false\n', '');
+      await pubspec.writeAsString(content, flush: true);
+      final iosDir = Directory(path.join(projectDir.path, 'ios'));
+      checkDirectoryExists(iosDir.path);
+      rmTree(iosDir);
+
       // Copy test dart files to new module app.
       final flutterModuleLibSource = Directory(
         path.join(
@@ -64,8 +76,6 @@ Future<void> main() async {
 
       section('Add FFI package');
 
-      final pubspec = File(path.join(projectDir.path, 'pubspec.yaml'));
-      String content = await pubspec.readAsString();
       content = content.replaceFirst('dependencies:\n', '''
 dependencies:
   $ffiPackageName:

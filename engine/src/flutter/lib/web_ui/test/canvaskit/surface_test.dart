@@ -487,7 +487,9 @@ void testMain() {
         expect(surface.skSurface, isNull);
 
         // Disposing releases the canvas, removes the context loss listener,
-        // and explicitly loses the WebGL context.
+        // resets the canvas to 0x0, and explicitly loses the WebGL context.
+        expect(disposedCanvas.width, 0);
+        expect(disposedCanvas.height, 0);
         final WebGLContext gl = disposedCanvas.getGlContext(webGLVersion);
         expect(gl.isContextLost(), isTrue);
         await Future<void>.delayed(const Duration(milliseconds: 50));
@@ -505,8 +507,12 @@ void testMain() {
         final onscreenSurface = CkOnscreenSurface(OnscreenCanvasProvider());
         await onscreenSurface.initialized;
         onscreenSurface.setSize(const BitmapSize(500, 500));
+        final disposedOnscreenCanvas = onscreenSurface.canvas as DomHTMLCanvasElement;
         onscreenSurface.dispose();
         expect(onscreenSurface.skSurface, isNull);
+        expect(disposedOnscreenCanvas.width, 0);
+        expect(disposedOnscreenCanvas.height, 0);
+        expect(disposedOnscreenCanvas.getGlContext(webGLVersion).isContextLost(), isTrue);
         onscreenSurface.dispose();
         expect(onscreenSurface.skSurface, isNull);
         expect(
@@ -515,6 +521,82 @@ void testMain() {
         );
         expect(onscreenSurface.skSurface, isNull);
       });
+
+      test('teardown resizes canvas to 0x0 before losing the WebGL context', () async {
+        Future<void> verifyOrder(
+          CkSurface surface,
+          WebGLContext Function(DomEventTarget) glOf,
+          (num?, num?) Function(DomEventTarget) sizeOf,
+        ) async {
+          addTearDown(surface.dispose);
+          await surface.initialized;
+          surface.setSize(const BitmapSize(100, 80));
+          final DomEventTarget canvas = surface.canvas;
+          final WebGLContext gl = glOf(canvas);
+          final ext = gl.loseContextExtension as JSObject;
+          final origLose = ext['loseContext']! as JSFunction;
+          (num?, num?)? sizeAtLose;
+          ext['loseContext'] = (() {
+            sizeAtLose = sizeOf(canvas);
+            origLose.callAsFunction(ext);
+          }).toJS;
+
+          surface.dispose();
+
+          expect(sizeAtLose, (0, 0));
+          expect(sizeOf(canvas), (0, 0));
+          expect(gl.isContextLost(), isTrue);
+        }
+
+        await verifyOrder(
+          CkOffscreenSurface(OffscreenCanvasProvider()),
+          (DomEventTarget c) => (c as DomOffscreenCanvas).getGlContext(webGLVersion),
+          (DomEventTarget c) {
+            final canvas = c as DomOffscreenCanvas;
+            return (canvas.width, canvas.height);
+          },
+        );
+        await verifyOrder(
+          CkOnscreenSurface(OnscreenCanvasProvider()),
+          (DomEventTarget c) => (c as DomHTMLCanvasElement).getGlContext(webGLVersion),
+          (DomEventTarget c) {
+            final canvas = c as DomHTMLCanvasElement;
+            return (canvas.width, canvas.height);
+          },
+        );
+      });
+
+      test(
+        'context-loss recovery resets old canvas to 0x0 and preserves size on new canvas',
+        () async {
+          Future<void> verifyRecovery(
+            CkSurface surface,
+            (num?, num?) Function(DomEventTarget) sizeOf,
+          ) async {
+            addTearDown(surface.dispose);
+            await surface.initialized;
+            surface.setSize(const BitmapSize(100, 80));
+            final DomEventTarget oldCanvas = surface.canvas;
+
+            await surface.triggerContextLoss();
+            await surface.handledContextLossEvent;
+
+            final DomEventTarget newCanvas = surface.canvas;
+            expect(identical(newCanvas, oldCanvas), isFalse);
+            expect(sizeOf(oldCanvas), (0, 0));
+            expect(sizeOf(newCanvas), (100, 80));
+          }
+
+          await verifyRecovery(CkOffscreenSurface(OffscreenCanvasProvider()), (DomEventTarget c) {
+            final canvas = c as DomOffscreenCanvas;
+            return (canvas.width, canvas.height);
+          });
+          await verifyRecovery(CkOnscreenSurface(OnscreenCanvasProvider()), (DomEventTarget c) {
+            final canvas = c as DomHTMLCanvasElement;
+            return (canvas.width, canvas.height);
+          });
+        },
+      );
 
       test('context loss after dispose does not replace the canvas', () async {
         // The onscreen canvas keeps its context loss listener after dispose,

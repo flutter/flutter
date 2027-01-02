@@ -16,9 +16,9 @@
 #include "flutter/fml/thread.h"
 #include "flutter/shell/common/rasterizer.h"
 #import "flutter/shell/platform/darwin/common/framework/Headers/FlutterMacros.h"
+#import "flutter/shell/platform/darwin/ios/InternalFlutterSwift/InternalFlutterSwift.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner+FML.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/FlutterFMLTaskRunner.h"
-#import "flutter/shell/platform/darwin/ios/framework/Source/FlutterPlatformViewsController.h"
 #import "flutter/shell/platform/darwin/ios/framework/Source/profiler_metrics_ios.h"
 #include "flutter/shell/profiling/sampling_profiler.h"
 
@@ -220,8 +220,6 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
           return std::unique_ptr<flutter::PlatformViewIOS>();
         }
         [delegate recreatePlatformViewsController];
-        delegate.platformViewsController.taskRunner = [[FlutterFMLTaskRunner alloc]
-            initWithTaskRunner:shell.GetTaskRunners().GetPlatformTaskRunner()];
         return std::make_unique<flutter::PlatformViewIOS>(shell, delegate.platformViewsController,
                                                           shell.GetTaskRunners(),
                                                           shell.GetIsGpuDisabledSyncSwitch());
@@ -269,8 +267,6 @@ void SetEntryPoint(flutter::Settings* settings, NSString* entrypoint, NSString* 
   flutter::Shell::CreateCallback<flutter::PlatformView> on_create_platform_view =
       [delegate, context](flutter::Shell& shell) {
         [delegate recreatePlatformViewsController];
-        delegate.platformViewsController.taskRunner = [[FlutterFMLTaskRunner alloc]
-            initWithTaskRunner:shell.GetTaskRunners().GetPlatformTaskRunner()];
         return std::make_unique<flutter::PlatformViewIOS>(
             shell, context, delegate.platformViewsController, shell.GetTaskRunners());
       };

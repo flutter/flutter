@@ -6,6 +6,7 @@ package com.flutter.gradle
 
 import com.android.build.api.AndroidPluginVersion
 import com.android.build.api.variant.AndroidComponentsExtension
+import com.android.build.api.variant.LifecycleTasks
 import com.android.build.api.variant.Variant
 import com.flutter.gradle.DependencyVersionChecker.AGP_NAME
 import com.flutter.gradle.DependencyVersionChecker.GRADLE_NAME
@@ -44,6 +45,7 @@ import org.gradle.api.logging.Logger
 import org.gradle.api.provider.Provider
 import org.gradle.api.provider.ProviderFactory
 import org.gradle.api.tasks.TaskContainer
+import org.gradle.api.tasks.TaskProvider
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -362,6 +364,38 @@ class DependencyVersionCheckerTest {
     }
 
     @Test
+    fun `min SDK check task is registered via lifecycleTasks registerPreBuild for each variant`() {
+        val context =
+            MockProjectFactory.createMockProjectContext(
+                minSdkVersions =
+                    listOf(
+                        MinSdkVersion("debug", SUPPORTED_SDK_VERSION.version),
+                        MinSdkVersion("release", SUPPORTED_SDK_VERSION.version)
+                    )
+            )
+
+        DependencyVersionChecker.checkDependencyVersions(context.project)
+
+        assertEquals(
+            setOf("DebugMinSdkCheck", "ReleaseMinSdkCheck"),
+            context.registeredTaskProviders.keys
+        )
+        verify(exactly = 1) {
+            context.variantLifecycleTasks.getValue("debug").registerPreBuild(
+                context.registeredTaskProviders.getValue("DebugMinSdkCheck")
+            )
+        }
+        verify(exactly = 1) {
+            context.variantLifecycleTasks.getValue("release").registerPreBuild(
+                context.registeredTaskProviders.getValue("ReleaseMinSdkCheck")
+            )
+        }
+        val taskContainer = context.project.tasks
+        verify(exactly = 0) { context.project.afterEvaluate(any<Action<Project>>()) }
+        verify(exactly = 0) { taskContainer.named(any<String>()) }
+    }
+
+    @Test
     fun `checkMinSdkVersion throws error when in error range for min SDK version`() {
         val mockLogger = mockk<Logger>()
         val projectDir = "projectDir"
@@ -436,6 +470,12 @@ class DependencyVersionCheckerTest {
 //  https://github.com/autonomousapps/dependency-analysis-gradle-plugin/tree/main/testkit
 //  as a way to fill this gap in testing (combined with moving functionality to individual tasks
 //  that can be tested independently).
+private data class MockProjectContext(
+    val project: Project,
+    val variantLifecycleTasks: Map<String, LifecycleTasks>,
+    val registeredTaskProviders: Map<String, TaskProvider<Task>>
+)
+
 private object MockProjectFactory {
     fun createMockProjectWithSpecifiedDependencyVersions(
         javaVersion: JavaVersion = SUPPORTED_JAVA_VERSION,
@@ -444,7 +484,24 @@ private object MockProjectFactory {
         kgpVersion: String = SUPPORTED_KGP_VERSION,
         builtInKotlinProperty: String? = "false",
         minSdkVersions: List<MinSdkVersion> = listOf(SUPPORTED_SDK_VERSION)
-    ): Project {
+    ): Project =
+        createMockProjectContext(
+            javaVersion = javaVersion,
+            gradleVersion = gradleVersion,
+            agpVersion = agpVersion,
+            kgpVersion = kgpVersion,
+            builtInKotlinProperty = builtInKotlinProperty,
+            minSdkVersions = minSdkVersions
+        ).project
+
+    fun createMockProjectContext(
+        javaVersion: JavaVersion = SUPPORTED_JAVA_VERSION,
+        gradleVersion: String = SUPPORTED_GRADLE_VERSION,
+        agpVersion: AndroidPluginVersion = SUPPORTED_AGP_VERSION,
+        kgpVersion: String = SUPPORTED_KGP_VERSION,
+        builtInKotlinProperty: String? = "false",
+        minSdkVersions: List<MinSdkVersion> = listOf(SUPPORTED_SDK_VERSION)
+    ): MockProjectContext {
         // Java
         mockkStatic(JavaVersion::class)
         every { JavaVersion.current() } returns javaVersion
@@ -475,11 +532,8 @@ private object MockProjectFactory {
         every { mockProject.rootDir.path } returns FAKE_PROJECT_ROOT_DIR
 
         // SDK
-        val actionSlot = slot<Action<Project>>()
-        every { mockProject.afterEvaluate(capture(actionSlot)) } answers {
-            actionSlot.captured.execute(mockProject)
-            return@answers Unit
-        }
+        val registeredTaskProviders = mutableMapOf<String, TaskProvider<Task>>()
+        val variantLifecycleTasks = mutableMapOf<String, LifecycleTasks>()
         val onVariantsFnSlot = slot<(Variant) -> Unit>()
         every { mockAndroidComponentsExtension.selector() } returns
             mockk {
@@ -489,6 +543,7 @@ private object MockProjectFactory {
             mockk<TaskContainer> {
                 val registerTaskSlot = slot<Action<Task>>()
                 every { register(any(), capture(registerTaskSlot)) } answers registerAnswer@{
+                    val taskName = firstArg<String>()
                     val mockTask = mockk<Task>()
                     every { mockTask.logger } returns mockLogger
                     val doLastActionSlot = slot<Action<Task>>()
@@ -497,13 +552,10 @@ private object MockProjectFactory {
                         return@doLastAnswer mockTask
                     }
                     registerTaskSlot.captured.execute(mockTask)
-                    return@registerAnswer mockk()
+                    val mockTaskProvider = mockk<TaskProvider<Task>>()
+                    registeredTaskProviders[taskName] = mockTaskProvider
+                    return@registerAnswer mockTaskProvider
                 }
-
-                every { named(any<String>()) } returns
-                    mockk {
-                        every { configure(any<Action<Task>>()) } returns mockk()
-                    }
             }
         every {
             mockAndroidComponentsExtension.onVariants(
@@ -513,13 +565,21 @@ private object MockProjectFactory {
         } answers {
             minSdkVersions.forEach {
                 val variant = mockk<Variant>()
+                val lifecycleTasks = mockk<LifecycleTasks>()
+                every { lifecycleTasks.registerPreBuild(*anyVararg()) } returns Unit
                 every { variant.name } returns it.flavor
                 every { variant.minSdk } returns mockk { every { apiLevel } returns it.version }
+                every { variant.lifecycleTasks } returns lifecycleTasks
+                variantLifecycleTasks[it.flavor] = lifecycleTasks
                 onVariantsFnSlot.captured.invoke(variant)
             }
             return@answers Unit
         }
 
-        return mockProject
+        return MockProjectContext(
+            project = mockProject,
+            variantLifecycleTasks = variantLifecycleTasks,
+            registeredTaskProviders = registeredTaskProviders
+        )
     }
 }

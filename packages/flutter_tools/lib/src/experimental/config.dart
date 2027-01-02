@@ -603,20 +603,22 @@ final class ConfigurationExtensionClient extends ConfigurationExtension {
         );
         return results;
       }
-      _logger.printWarning(
-        'Extension "${connection.extensionName}" returned an invalid $entityName response for "$method": '
-        'expected List, got ${rawResult.runtimeType}.',
+      throw ToolExtensionException(
+        'Extension "${connection.extensionName}" returned an invalid $entityName response for '
+        '"$method": expected List, got ${rawResult.runtimeType}.',
       );
     } on ToolExtensionException {
       rethrow;
     } on FormatException catch (err) {
-      _logger.printWarning(
-        'Extension "${connection.extensionName}" returned malformed $entityName for "$method": ${err.message}',
+      throw ToolExtensionException(
+        'Extension "${connection.extensionName}" returned malformed $entityName for "$method": '
+        '${err.message}',
       );
-    } on Object catch (err, stack) {
-      _logger.printTrace('ConfigurationExtensionClient failed to get $entityName: $err\n$stack');
+    } on Object catch (err) {
+      throw ToolExtensionException(
+        'Failed to fetch $entityName from extension "${connection.extensionName}": $err',
+      );
     }
-    return <T>[];
   }
 
   @override
