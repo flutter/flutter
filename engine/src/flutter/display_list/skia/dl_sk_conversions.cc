@@ -292,21 +292,28 @@ sk_sp<SkMaskFilter> ToSk(const DlMaskFilter* filter) {
   }
 }
 
-sk_sp<SkVertices> ToSk(const std::shared_ptr<DlVertices>& vertices) {
+static sk_sp<SkVertices> MakeSkVertices(const DlVertices& vertices) {
   std::vector<SkColor> sk_colors;
   const SkColor* sk_colors_ptr = nullptr;
-  if (vertices->colors()) {
-    sk_colors.reserve(vertices->vertex_count());
-    for (int i = 0; i < vertices->vertex_count(); ++i) {
-      sk_colors.push_back(vertices->colors()[i].argb());
+  if (vertices.colors()) {
+    sk_colors.reserve(vertices.vertex_count());
+    for (int i = 0; i < vertices.vertex_count(); ++i) {
+      sk_colors.push_back(vertices.colors()[i].argb());
     }
     sk_colors_ptr = sk_colors.data();
   }
-  return SkVertices::MakeCopy(ToSk(vertices->mode()), vertices->vertex_count(),
-                              ToSkPoints(vertices->vertex_data()),
-                              ToSkPoints(vertices->texture_coordinate_data()),
-                              sk_colors_ptr, vertices->index_count(),
-                              vertices->indices());
+  return SkVertices::MakeCopy(ToSk(vertices.mode()), vertices.vertex_count(),
+                              ToSkPoints(vertices.vertex_data()),
+                              ToSkPoints(vertices.texture_coordinate_data()),
+                              sk_colors_ptr, vertices.index_count(),
+                              vertices.indices());
+}
+
+sk_sp<SkVertices> ToSk(const std::shared_ptr<DlVertices>& vertices) {
+  std::call_once(vertices->sk_vertices_once_, [&] {
+    vertices->sk_vertices_ = MakeSkVertices(*vertices);
+  });
+  return vertices->sk_vertices_;
 }
 
 }  // namespace flutter
