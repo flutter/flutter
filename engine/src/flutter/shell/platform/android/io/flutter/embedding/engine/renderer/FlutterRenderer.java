@@ -599,6 +599,16 @@ public class FlutterRenderer implements TextureRegistry {
         return imageQueue.isEmpty() && lastReaderDequeuedFrom != this;
       }
 
+      /**
+       * Closes and drops every image currently in the queue without dequeuing
+       * them. Used to discard frames that were produced at an outdated size.
+       */
+      void discardQueuedImages() {
+        while (!imageQueue.isEmpty()) {
+          imageQueue.removeFirst().image.close();
+        }
+      }
+
       boolean imageQueueIsEmpty() {
         return imageQueue.isEmpty();
       }
@@ -687,55 +697,73 @@ public class FlutterRenderer implements TextureRegistry {
       PerImage r = null;
       boolean hasPendingImages = false;
       synchronized (lock) {
-        for (PerImageReader reader : imageReaderQueue) {
-          r = reader.dequeueImage();
-          if (r == null) {
-            // This reader is probably about to get pruned.
-            continue;
+        // Find the newest reader that has a queued image. A platform view that
+        // is not painted (for example, one hidden under an opaque route) is
+        // resized without dequeueing, so one reader per size accumulates with
+        // up to two stale frames each. Dequeueing oldest-first would replay
+        // every stale frame when the view becomes visible again, so images
+        // queued on older readers are discarded instead.
+        PerImageReader selectedReader = null;
+        Iterator<PerImageReader> readersNewestFirst = imageReaderQueue.descendingIterator();
+        while (readersNewestFirst.hasNext()) {
+          PerImageReader reader = readersNewestFirst.next();
+          if (!reader.imageQueueIsEmpty()) {
+            selectedReader = reader;
+            break;
           }
-          if (VERBOSE_LOGS) {
-            if (lastDequeueTime != 0) {
-              long now = System.nanoTime();
-              long dequeueDelta = now - lastDequeueTime;
-              long queuedFor = now - r.queuedTime;
-              long scheduleDelay = now - lastScheduleTime;
-              Log.i(
-                  TAG,
-                  reader.reader.hashCode()
-                      + " dequeued image="
-                      + r.image.hashCode()
-                      + " queuedFor= "
-                      + deltaMillis(queuedFor)
-                      + " dequeueDelta="
-                      + deltaMillis(dequeueDelta)
-                      + " scheduleDelay="
-                      + deltaMillis(scheduleDelay));
-              lastDequeueTime = now;
-            } else {
-              lastDequeueTime = System.nanoTime();
+        }
+        if (selectedReader != null) {
+          for (PerImageReader reader : imageReaderQueue) {
+            if (reader == selectedReader) {
+              break;
             }
+            reader.discardQueuedImages();
           }
-          while (lastDequeuedImage.size() > MAX_DEQUEUED_IMAGES) {
-            // We must keep the last image dequeued open until we are done presenting
-            // it. We have just dequeued a new image (r). Close the previously dequeued
-            // image. This is a very conservative check, we know based on the max frames
-            // in flight being 2 that dequing a 4th images implies that the driver is done
-            // reading from the 1st image.
-            PerImage last = lastDequeuedImage.remove(0);
+          r = selectedReader.dequeueImage();
+          if (r != null) {
             if (VERBOSE_LOGS) {
-              Log.i(
-                  TAG,
-                  lastReaderDequeuedFrom.reader.hashCode()
-                      + " closing image="
-                      + last.image.hashCode());
+              if (lastDequeueTime != 0) {
+                long now = System.nanoTime();
+                long dequeueDelta = now - lastDequeueTime;
+                long queuedFor = now - r.queuedTime;
+                long scheduleDelay = now - lastScheduleTime;
+                Log.i(
+                    TAG,
+                    selectedReader.reader.hashCode()
+                        + " dequeued image="
+                        + r.image.hashCode()
+                        + " queuedFor= "
+                        + deltaMillis(queuedFor)
+                        + " dequeueDelta="
+                        + deltaMillis(dequeueDelta)
+                        + " scheduleDelay="
+                        + deltaMillis(scheduleDelay));
+                lastDequeueTime = now;
+              } else {
+                lastDequeueTime = System.nanoTime();
+              }
             }
-            last.image.close();
+            while (lastDequeuedImage.size() > MAX_DEQUEUED_IMAGES) {
+              // We must keep the last image dequeued open until we are done presenting
+              // it. We have just dequeued a new image (r). Close the previously dequeued
+              // image. This is a very conservative check, we know based on the max frames
+              // in flight being 2 that dequing a 4th images implies that the driver is done
+              // reading from the 1st image.
+              PerImage last = lastDequeuedImage.remove(0);
+              if (VERBOSE_LOGS) {
+                Log.i(
+                    TAG,
+                    lastReaderDequeuedFrom.reader.hashCode()
+                        + " closing image="
+                        + last.image.hashCode());
+              }
+              last.image.close();
+            }
+            // Remember the last image and reader dequeued from. We do this because we must
+            // keep both of these alive until we are done presenting the image.
+            lastDequeuedImage.add(r);
+            lastReaderDequeuedFrom = selectedReader;
           }
-          // Remember the last image and reader dequeued from. We do this because we must
-          // keep both of these alive until we are done presenting the image.
-          lastDequeuedImage.add(r);
-          lastReaderDequeuedFrom = reader;
-          break;
         }
         pruneImageReaderQueue();
         for (PerImageReader reader : imageReaderQueue) {

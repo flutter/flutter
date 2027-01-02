@@ -621,39 +621,69 @@ public class FlutterRendererTest {
     assertEquals(3, texture.numImages());
     assertEquals(0, texture.pendingDequeuedImages());
 
-    // Acquire first frame.
+    // Acquire a frame. The newest reader has produced a frame, so the stale
+    // frames queued on the older reader are discarded instead of replayed,
+    // and the older reader is pruned.
     Image produced = texture.acquireLatestImage();
-    assertNotNull(produced);
-    assertEquals(1, produced.getWidth());
-    assertEquals(1, produced.getHeight());
-    assertEquals(2, texture.numImageReaders());
-    assertEquals(2, texture.numImages());
-    assertEquals(1, texture.pendingDequeuedImages());
-
-    // Acquire second frame. This won't result in the first reader being closed because it has
-    // an active image from it.
-    produced = texture.acquireLatestImage();
-    assertNotNull(produced);
-    assertEquals(1, produced.getWidth());
-    assertEquals(1, produced.getHeight());
-    assertEquals(2, texture.numImageReaders());
-    assertEquals(1, texture.numImages());
-    assertEquals(2, texture.pendingDequeuedImages());
-
-    // Acquire third frame. We will now close the first reader.
-    produced = texture.acquireLatestImage();
     assertNotNull(produced);
     assertEquals(4, produced.getWidth());
     assertEquals(4, produced.getHeight());
+    produced.close();
     assertEquals(1, texture.numImageReaders());
     assertEquals(0, texture.numImages());
-    assertEquals(3, texture.pendingDequeuedImages());
+    assertEquals(1, texture.pendingDequeuedImages());
 
     // Returns null image when no more images are queued.
     assertNull(texture.acquireLatestImage());
     assertEquals(1, texture.numImageReaders());
     assertEquals(0, texture.numImages());
-    assertEquals(3, texture.pendingDequeuedImages());
+    assertEquals(1, texture.pendingDequeuedImages());
+  }
+
+  @Test
+  public void ImageReaderSurfaceProducerDiscardsStaleFramesWhenShownAgain() {
+    // Simulates a platform view that is resized several times while it is not
+    // painted (for example, hidden under an opaque route), then shown again.
+    // Only the newest frame may be presented; frames queued on readers created
+    // for earlier sizes are stale and must be discarded.
+    FlutterRenderer flutterRenderer = engineRule.getFlutterEngine().getRenderer();
+    TextureRegistry.SurfaceProducer producer = flutterRenderer.createSurfaceProducer();
+    FlutterRenderer.ImageReaderSurfaceProducer texture =
+        (FlutterRenderer.ImageReaderSurfaceProducer) producer;
+    texture.disableFenceForTest();
+
+    // Render one frame at each of several sizes without ever acquiring an
+    // image, as happens while the view is hidden.
+    for (int size : new int[] {1, 2, 4, 8}) {
+      texture.setSize(size, size);
+      Surface surface = texture.getSurface();
+      assertNotNull(surface);
+      Canvas canvas = surface.lockHardwareCanvas();
+      canvas.drawARGB(255, 255, 0, 0);
+      surface.unlockCanvasAndPost(canvas);
+      // Let callbacks run.
+      shadowMainLooper().idle();
+    }
+
+    assertEquals(4, texture.numImageReaders());
+    assertEquals(4, texture.numImages());
+
+    // The view becomes visible again. The first acquired frame must be the
+    // newest one; all older queued frames are discarded.
+    Image produced = texture.acquireLatestImage();
+    assertNotNull(produced);
+    assertEquals(8, produced.getWidth());
+    assertEquals(8, produced.getHeight());
+    produced.close();
+    assertEquals(1, texture.numImageReaders());
+    assertEquals(0, texture.numImages());
+
+    // No stale frames remain to be replayed.
+    assertNull(texture.acquireLatestImage());
+    assertEquals(1, texture.numImageReaders());
+    assertEquals(0, texture.numImages());
+
+    texture.release();
   }
 
   @Test
