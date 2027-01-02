@@ -610,6 +610,29 @@ void main() {
     }, variant: const TargetPlatformVariant(<TargetPlatform>{TargetPlatform.iOS}));
 
     // Regression tests for https://github.com/flutter/flutter/issues/197474.
+    Widget buildUndoHistoryApp<T>({
+      required UndoHistoryController controller,
+      required ValueNotifier<T> value,
+      required FocusNode focusNode,
+      bool listenToController = false,
+    }) {
+      final undoHistory = UndoHistory<T>(
+        controller: controller,
+        value: value,
+        focusNode: focusNode,
+        onTriggered: (T next) => value.value = next,
+        child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
+      );
+      return TestWidgetsApp(
+        home: listenToController
+            ? ListenableBuilder(
+                listenable: controller,
+                builder: (BuildContext context, Widget? _) => undoHistory,
+              )
+            : undoHistory,
+      );
+    }
+
     testWidgets('the first edit after widget.value changes can be undone', (
       WidgetTester tester,
     ) async {
@@ -617,32 +640,23 @@ void main() {
       addTearDown(focusNode.dispose);
       final controller = UndoHistoryController();
       addTearDown(controller.dispose);
-
       final value1 = ValueNotifier<String>('apple');
       addTearDown(value1.dispose);
       final value2 = ValueNotifier<String>('banana');
       addTearDown(value2.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
       // 1. Mount with value1 ('apple').
-      await tester.pumpWidget(buildFrame(value1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value1, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
 
       // 2. Switch to value2 ('banana').
-      await tester.pumpWidget(buildFrame(value2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value2, focusNode: focusNode),
+      );
       await tester.pump();
 
       // Initially undo is not available since no edit was made to value2.
@@ -665,26 +679,15 @@ void main() {
       addTearDown(focusNode.dispose);
       final controller = UndoHistoryController();
       addTearDown(controller.dispose);
-
       final value1 = ValueNotifier<String>('apple');
       addTearDown(value1.dispose);
       final value2 = ValueNotifier<String>('banana');
       addTearDown(value2.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
       // 1. Mount with value1 ('apple').
-      await tester.pumpWidget(buildFrame(value1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value1, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
@@ -694,7 +697,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       // 3. Switch to value2 ('banana') while throttle timer is pending.
-      await tester.pumpWidget(buildFrame(value2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value2, focusNode: focusNode),
+      );
 
       // Wait past throttle duration so old throttle timer would have fired if not cancelled.
       await tester.pump(const Duration(milliseconds: 500));
@@ -722,26 +727,15 @@ void main() {
       addTearDown(focusNode.dispose);
       final controller = UndoHistoryController();
       addTearDown(controller.dispose);
-
       final value1 = ValueNotifier<String>('apple');
       addTearDown(value1.dispose);
       final value2 = ValueNotifier<String>('banana');
       addTearDown(value2.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
       // 1. Mount with value1 ('apple').
-      await tester.pumpWidget(buildFrame(value1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value1, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
@@ -751,7 +745,9 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       // 3. Swap to value2 ('banana').
-      await tester.pumpWidget(buildFrame(value2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value2, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
 
       // 4. Edit value2 to 'bananas' but trigger undo before throttle fires.
@@ -761,6 +757,9 @@ void main() {
       // Undo cancels the pending throttled push and reverts to the new baseline ('banana').
       await sendUndo(tester);
       expect(value2.value, 'banana');
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(value2.value, 'banana');
+      expect(controller.value.canUndo, isFalse);
     });
 
     testWidgets('changing widget.controller updates the new controller state', (
@@ -772,23 +771,12 @@ void main() {
       addTearDown(controller1.dispose);
       final controller2 = UndoHistoryController();
       addTearDown(controller2.dispose);
-
       final value = ValueNotifier<String>('apple');
       addTearDown(value.dispose);
 
-      Widget buildFrame(UndoHistoryController controller) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
-      await tester.pumpWidget(buildFrame(controller1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller1, value: value, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
@@ -798,7 +786,9 @@ void main() {
       expect(controller1.value.canUndo, isTrue);
 
       // Swap controller to controller2.
-      await tester.pumpWidget(buildFrame(controller2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller2, value: value, focusNode: focusNode),
+      );
       await tester.pump();
 
       // controller2 should be updated with the current state (canUndo: true).
@@ -815,7 +805,6 @@ void main() {
       addTearDown(focusNode.dispose);
       final controller = UndoHistoryController();
       addTearDown(controller.dispose);
-
       final valueA = ValueNotifier<String>('apple');
       addTearDown(valueA.dispose);
       final valueB = ValueNotifier<String>('banana');
@@ -823,20 +812,10 @@ void main() {
       final valueC = ValueNotifier<String>('cherry');
       addTearDown(valueC.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
       // 1. Mount with valueA and make an unthrottled edit.
-      await tester.pumpWidget(buildFrame(valueA));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: valueA, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
@@ -845,12 +824,16 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       // 2. Rapidly swap to valueB and make an unthrottled edit.
-      await tester.pumpWidget(buildFrame(valueB));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: valueB, focusNode: focusNode),
+      );
       valueB.value = 'bananas';
       await tester.pump(const Duration(milliseconds: 200));
 
       // 3. Rapidly swap to valueC and wait past the throttle duration.
-      await tester.pumpWidget(buildFrame(valueC));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: valueC, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
 
       // Neither A nor B should leak into C; undo must be disabled.
@@ -874,25 +857,14 @@ void main() {
       addTearDown(focusNode.dispose);
       final controller = UndoHistoryController();
       addTearDown(controller.dispose);
-
       final value1 = ValueNotifier<String>('apple');
       addTearDown(value1.dispose);
       final value2 = ValueNotifier<String>('banana');
       addTearDown(value2.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
-      await tester.pumpWidget(buildFrame(value1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value1, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
@@ -902,7 +874,9 @@ void main() {
       expect(controller.value.canUndo, isTrue);
 
       // Swap to value2.
-      await tester.pumpWidget(buildFrame(value2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value2, focusNode: focusNode),
+      );
       await tester.pump();
 
       expect(controller.value.canUndo, isFalse);
@@ -927,25 +901,14 @@ void main() {
       addTearDown(controller1.dispose);
       final controller2 = UndoHistoryController();
       addTearDown(controller2.dispose);
-
       final value1 = ValueNotifier<String>('apple');
       addTearDown(value1.dispose);
       final value2 = ValueNotifier<String>('banana');
       addTearDown(value2.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value, UndoHistoryController controller) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
-      await tester.pumpWidget(buildFrame(value1, controller1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller1, value: value1, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
@@ -955,7 +918,9 @@ void main() {
       expect(controller1.value.canUndo, isTrue);
 
       // Swap BOTH value and controller simultaneously.
-      await tester.pumpWidget(buildFrame(value2, controller2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller2, value: value2, focusNode: focusNode),
+      );
       await tester.pump();
 
       expect(controller2.value.canUndo, isFalse);
@@ -978,25 +943,14 @@ void main() {
       addTearDown(focusNode.dispose);
       final controller = UndoHistoryController();
       addTearDown(controller.dispose);
-
       final value1 = ValueNotifier<String>('apple');
       addTearDown(value1.dispose);
       final value2 = ValueNotifier<String>('');
       addTearDown(value2.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
-      await tester.pumpWidget(buildFrame(value1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value1, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
@@ -1006,7 +960,9 @@ void main() {
       expect(controller.value.canUndo, isTrue);
 
       // Swap to value2 whose initial baseline value is empty string.
-      await tester.pumpWidget(buildFrame(value2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value2, focusNode: focusNode),
+      );
       await tester.pump();
 
       expect(controller.value.canUndo, isFalse);
@@ -1029,25 +985,14 @@ void main() {
       addTearDown(focusNode.dispose);
       final controller = UndoHistoryController();
       addTearDown(controller.dispose);
-
       final value1 = ValueNotifier<String>('same');
       addTearDown(value1.dispose);
       final value2 = ValueNotifier<String>('same');
       addTearDown(value2.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
-      await tester.pumpWidget(buildFrame(value1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value1, focusNode: focusNode),
+      );
       await tester.pump(const Duration(milliseconds: 500));
       focusNode.requestFocus();
       await tester.pump();
@@ -1057,7 +1002,9 @@ void main() {
       expect(controller.value.canUndo, isTrue);
 
       // Swap to value2 which starts with the same text as value1's original baseline.
-      await tester.pumpWidget(buildFrame(value2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value2, focusNode: focusNode),
+      );
       await tester.pump();
 
       expect(controller.value.canUndo, isFalse);
@@ -1085,25 +1032,14 @@ void main() {
       addTearDown(focusNode.dispose);
       final controller = UndoHistoryController();
       addTearDown(controller.dispose);
-
       final value1 = ValueNotifier<String>('apple');
       addTearDown(value1.dispose);
       final value2 = ValueNotifier<String>('banana');
       addTearDown(value2.dispose);
 
-      Widget buildFrame(ValueNotifier<String> value) {
-        return TestWidgetsApp(
-          home: UndoHistory<String>(
-            controller: controller,
-            value: value,
-            focusNode: focusNode,
-            onTriggered: (String next) => value.value = next,
-            child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-          ),
-        );
-      }
-
-      await tester.pumpWidget(buildFrame(value1));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value1, focusNode: focusNode),
+      );
       await tester.pump();
       focusNode.requestFocus();
       await tester.pump(const Duration(milliseconds: 500));
@@ -1120,7 +1056,9 @@ void main() {
       });
 
       // Swap to value2.
-      await tester.pumpWidget(buildFrame(value2));
+      await tester.pumpWidget(
+        buildUndoHistoryApp(controller: controller, value: value2, focusNode: focusNode),
+      );
       await tester.pump();
 
       // Undo state must be disabled immediately on iOS platform undo manager.
@@ -1140,34 +1078,37 @@ void main() {
         addTearDown(controller1.dispose);
         final controller2 = UndoHistoryController();
         addTearDown(controller2.dispose);
-
         final value = ValueNotifier<String>('apple');
         addTearDown(value.dispose);
 
-        Widget buildFrame(UndoHistoryController controller) {
-          return TestWidgetsApp(
-            home: ListenableBuilder(
-              listenable: controller,
-              builder: (BuildContext context, Widget? child) {
-                return UndoHistory<String>(
-                  controller: controller,
-                  value: value,
-                  focusNode: focusNode,
-                  onTriggered: (String next) => value.value = next,
-                  child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-                );
-              },
-            ),
-          );
-        }
-
-        await tester.pumpWidget(buildFrame(controller1));
+        await tester.pumpWidget(
+          buildUndoHistoryApp(
+            controller: controller1,
+            value: value,
+            focusNode: focusNode,
+            listenToController: true,
+          ),
+        );
         focusNode.requestFocus();
         await tester.pump(const Duration(milliseconds: 500));
 
-        // Swapping controller must not throw 'setState() or markNeedsBuild() called during build'.
-        await tester.pumpWidget(buildFrame(controller2));
+        value.value = 'apples';
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(controller1.value.canUndo, isTrue);
+
+        // Swapping controller must not throw 'setState() or markNeedsBuild() called during build'
+        // when controller2 transitions from canUndo: false to canUndo: true.
+        await tester.pumpWidget(
+          buildUndoHistoryApp(
+            controller: controller2,
+            value: value,
+            focusNode: focusNode,
+            listenToController: true,
+          ),
+        );
+        await tester.pump();
         expect(tester.takeException(), isNull);
+        expect(controller2.value.canUndo, isTrue);
       },
     );
 
@@ -1178,36 +1119,39 @@ void main() {
         addTearDown(focusNode.dispose);
         final controller = UndoHistoryController();
         addTearDown(controller.dispose);
-
         final value1 = ValueNotifier<String>('apple');
         addTearDown(value1.dispose);
         final value2 = ValueNotifier<String>('banana');
         addTearDown(value2.dispose);
 
-        Widget buildFrame(ValueNotifier<String> value) {
-          return TestWidgetsApp(
-            home: ListenableBuilder(
-              listenable: controller,
-              builder: (BuildContext context, Widget? child) {
-                return UndoHistory<String>(
-                  controller: controller,
-                  value: value,
-                  focusNode: focusNode,
-                  onTriggered: (String next) => value.value = next,
-                  child: Focus(focusNode: focusNode, child: const SizedBox.shrink()),
-                );
-              },
-            ),
-          );
-        }
-
-        await tester.pumpWidget(buildFrame(value1));
+        await tester.pumpWidget(
+          buildUndoHistoryApp(
+            controller: controller,
+            value: value1,
+            focusNode: focusNode,
+            listenToController: true,
+          ),
+        );
         focusNode.requestFocus();
         await tester.pump(const Duration(milliseconds: 500));
 
-        // Swapping value must not throw 'setState() or markNeedsBuild() called during build'.
-        await tester.pumpWidget(buildFrame(value2));
+        value1.value = 'apples';
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(controller.value.canUndo, isTrue);
+
+        // Swapping value must not throw 'setState() or markNeedsBuild() called during build'
+        // when controller transitions from canUndo: true to canUndo: false.
+        await tester.pumpWidget(
+          buildUndoHistoryApp(
+            controller: controller,
+            value: value2,
+            focusNode: focusNode,
+            listenToController: true,
+          ),
+        );
+        await tester.pump();
         expect(tester.takeException(), isNull);
+        expect(controller.value.canUndo, isFalse);
       },
     );
   });

@@ -250,6 +250,7 @@ class UndoHistoryState<T> extends State<UndoHistory<T>> with UndoManagerClient {
   @override
   void didUpdateWidget(UndoHistory<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    var needsStateUpdate = false;
     if (widget.value != oldWidget.value) {
       // 1. Cancel any active throttle timer from the old controller
       // so pending keystrokes from the old controller don't leak.
@@ -267,16 +268,13 @@ class UndoHistoryState<T> extends State<UndoHistory<T>> with UndoManagerClient {
       // 4. Record the initial baseline value of the new controller.
       final T value = widget.value.value;
       if (widget.shouldChangeUndoStack?.call(null, value) ?? true) {
-        _lastValue = widget.undoStackModifier?.call(value) ?? value;
-        _stack.push(_lastValue as T);
+        final T nextValue = widget.undoStackModifier?.call(value) ?? value;
+        _lastValue = nextValue;
+        _stack.push(nextValue);
       }
 
       // 5. Update controller and platform UndoManager state.
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          _updateState();
-        }
-      });
+      needsStateUpdate = true;
     }
 
     if (widget.focusNode != oldWidget.focusNode) {
@@ -291,6 +289,10 @@ class UndoHistoryState<T> extends State<UndoHistory<T>> with UndoManagerClient {
       _controller = null;
       _effectiveController.onUndo.addListener(undo);
       _effectiveController.onRedo.addListener(redo);
+      needsStateUpdate = true;
+    }
+
+    if (needsStateUpdate) {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _updateState();

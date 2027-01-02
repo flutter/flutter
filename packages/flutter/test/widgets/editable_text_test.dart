@@ -14941,6 +14941,56 @@ void main() {
         await sendUndo(tester);
         expect(controller3.text, '');
         expect(controller3.selection, const TextSelection.collapsed(offset: 0));
+        expect(undoController.value.canUndo, isFalse);
+      },
+      variant: TargetPlatformVariant.all(),
+      skip: kIsWeb, // [intended]
+    );
+
+    testWidgets(
+      'first edit in a field mounted with an already focused node can be undone',
+      (WidgetTester tester) async {
+        final controller1 = TextEditingController(text: 'apple');
+        addTearDown(controller1.dispose);
+        final controller2 = TextEditingController(text: 'banana');
+        addTearDown(controller2.dispose);
+        final undoController = UndoHistoryController();
+        addTearDown(undoController.dispose);
+
+        Widget buildField(TextEditingController activeController) {
+          return MaterialApp(
+            home: EditableText(
+              // A new field for each controller, sharing one focus node.
+              key: ObjectKey(activeController),
+              controller: activeController,
+              undoController: undoController,
+              focusNode: focusNode,
+              style: textStyle,
+              cursorColor: Colors.blue,
+              backgroundCursorColor: Colors.grey,
+              cursorOpacityAnimates: true,
+              autofillHints: null,
+            ),
+          );
+        }
+
+        await tester.pumpWidget(buildField(controller1));
+        focusNode.requestFocus();
+        await tester.pump();
+        await waitForThrottling(tester);
+
+        await tester.pumpWidget(buildField(controller2));
+        await waitForThrottling(tester);
+        expect(focusNode.hasFocus, isTrue);
+        expect(controller2.selection.isValid, isFalse);
+
+        await tester.enterText(find.byType(EditableText), 'bananas');
+        await waitForThrottling(tester);
+        expect(undoController.value.canUndo, isTrue);
+
+        await sendUndo(tester);
+        expect(controller2.text, 'banana');
+        expect(undoController.value.canUndo, isFalse);
       },
       variant: TargetPlatformVariant.all(),
       skip: kIsWeb, // [intended]
