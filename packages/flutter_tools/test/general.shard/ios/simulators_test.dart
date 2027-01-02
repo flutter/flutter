@@ -624,7 +624,7 @@ void main() {
       );
       const expectedPredicate =
           'eventType = logEvent AND '
-          'processImagePath ENDSWITH "My Super Awesome App" AND '
+          'processImagePath ENDSWITH "/My Super Awesome App" AND '
           '(senderImagePath ENDSWITH "/Flutter" OR senderImagePath ENDSWITH "/libswiftCore.dylib" OR processImageUUID == senderImageUUID '
           'OR eventMessage CONTAINS "UIScene life cycle is required" '
           'OR eventMessage CONTAINS "`UIScene` lifecycle will soon be required" '
@@ -933,7 +933,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
 
       test('log reader handles escaped multiline messages', () async {
         const logPredicate =
-            'eventType = logEvent AND processImagePath ENDSWITH "My Super Awesome App" '
+            'eventType = logEvent AND processImagePath ENDSWITH "/My Super Awesome App" '
             'AND (senderImagePath ENDSWITH "/Flutter" OR senderImagePath ENDSWITH "/libswiftCore.dylib" '
             'OR processImageUUID == senderImageUUID '
             'OR eventMessage CONTAINS "UIScene life cycle is required" '
@@ -1017,7 +1017,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
 
       test('log reader throws ToolExit when UIScene error message is detected', () async {
         const logPredicate =
-            'eventType = logEvent AND processImagePath ENDSWITH "My Super Awesome App" '
+            'eventType = logEvent AND processImagePath ENDSWITH "/My Super Awesome App" '
             'AND (senderImagePath ENDSWITH "/Flutter" OR senderImagePath ENDSWITH "/libswiftCore.dylib" '
             'OR processImageUUID == senderImageUUID '
             'OR eventMessage CONTAINS "UIScene life cycle is required" '
@@ -1101,7 +1101,7 @@ Dec 20 17:04:32 md32-11-vm1 Another App[88374]: Ignore this text''',
 
       test('log reader handles bad output', () async {
         const logPredicate =
-            'eventType = logEvent AND processImagePath ENDSWITH "My Super Awesome App" '
+            'eventType = logEvent AND processImagePath ENDSWITH "/My Super Awesome App" '
             'AND (senderImagePath ENDSWITH "/Flutter" OR senderImagePath ENDSWITH "/libswiftCore.dylib" '
             'OR processImageUUID == senderImageUUID '
             'OR eventMessage CONTAINS "UIScene life cycle is required" '
