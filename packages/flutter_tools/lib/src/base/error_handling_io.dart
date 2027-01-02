@@ -58,9 +58,11 @@ const int kSystemCodeLockViolation = 33;
 /// On Windows this is error code 145: ERROR_DIR_NOT_EMPTY.
 const int kSystemCodeDirNotEmpty = 145;
 
-/// On Windows this is error code 183: ERROR_ALREADY_EXISTS. On
-/// macOS/Linux the equivalent EEXIST is error code 17.
+/// On Windows this is error code 183: ERROR_ALREADY_EXISTS.
 const int kSystemCodeAlreadyExists = 183;
+
+/// On macOS/Linux this is error code 17: EEXIST.
+const int kSystemCodeExistsPosix = 17;
 
 /// On Windows this is error code 267: ERROR_DIRECTORY.
 const int kSystemCodeDirectoryNameInvalid = 267;

@@ -1438,7 +1438,7 @@ void _createPlatformPluginSymlinks(
     try {
       link.createSync(path);
     } on FileSystemException catch (e) {
-      if (e.osError?.errorCode != kSystemCodeAlreadyExists && e.osError?.errorCode != 17) {
+      if (e.osError?.errorCode != kSystemCodeAlreadyExists && e.osError?.errorCode != kSystemCodeExistsPosix) {
         handleSymlinkException(e, platform: platform, os: os, destination: link.path, source: path);
         rethrow;
       }
