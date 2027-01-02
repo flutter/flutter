@@ -1219,18 +1219,29 @@ abstract class RenderTwoDimensionalViewport extends RenderBox implements RenderA
       case AxisDirection.down:
         return showVertical(rect);
       case null:
-        // Update rect after revealing in one axis before revealing in the next.
-        rect = showHorizontal(rect) ?? rect;
-        // We only return the final rect after both have been revealed.
-        rect = showVertical(rect);
-        if (rect == null) {
+        // Reveal in both axes using the original rect, which is in the
+        // descendant's coordinates. The rects returned by the single-axis
+        // reveals are in the viewport's coordinates, so feeding one into the
+        // other axis would count the descendant's position twice.
+        final Rect? horizontalRect = showHorizontal(rect);
+        final Rect? verticalRect = showVertical(rect);
+        if (horizontalRect == null && verticalRect == null) {
           // `descendant` is between leading and trailing edge and hence already
           //  fully shown on screen.
           assert(viewport.parent != null);
           final Matrix4 transform = descendant.getTransformTo(viewport.parent);
           return MatrixUtils.transformRect(transform, rect ?? descendant.paintBounds);
         }
-        return rect;
+        // We only return the final rect after both have been revealed. Each
+        // single-axis rect is final for its own axis, and still describes the
+        // current position in the other axis if that axis did not need to
+        // scroll (its reveal returned null).
+        return Rect.fromLTRB(
+          horizontalRect?.left ?? verticalRect!.left,
+          verticalRect?.top ?? horizontalRect!.top,
+          horizontalRect?.right ?? verticalRect!.right,
+          verticalRect?.bottom ?? horizontalRect!.bottom,
+        );
     }
   }
 
