@@ -813,6 +813,44 @@ TEST(AccessibilityBridgeTest, AppliesUpdatesAfterRejectedUpdate) {
   EXPECT_FALSE(bridge->accessibility_events.empty());
 }
 
+TEST(AccessibilityBridgeTest, RetryRestoresDelegateForPreviouslyMissingChild) {
+  // Begin with a valid root and no children.
+  auto bridge = std::make_shared<TestAccessibilityBridge>();
+  auto root = CreateSemanticsNode(0, "root");
+  root.transform.scaleX = root.transform.scaleY = root.transform.pers2 = 1;
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->CommitUpdates();
+
+  // Refer to a child without supplying its data, forcing a late rejection.
+  const std::vector<int32_t> children{42};
+  root = CreateSemanticsNode(0, "root", &children);
+  root.transform.scaleX = root.transform.scaleY = root.transform.pers2 = 1;
+  root.children_in_hit_test_order = children.data();
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->CommitUpdates();
+  ASSERT_FALSE(bridge->GetTree()->error().empty());
+
+  // Supply the missing child without changing its ID on retry.
+  auto child = CreateSemanticsNode(42, "restored");
+  child.transform.scaleX = child.transform.scaleY = child.transform.pers2 = 1;
+  bridge->AddFlutterSemanticsNodeUpdate(root);
+  bridge->AddFlutterSemanticsNodeUpdate(child);
+  bridge->CommitUpdates();
+  auto delegate = bridge->GetFlutterPlatformNodeDelegateFromID(42).lock();
+  ASSERT_TRUE(delegate);
+  EXPECT_EQ(delegate->GetName(), "restored");
+
+  // A later rename should reach the same delegate and the event listener.
+  bridge->accessibility_events.clear();
+  child.label = "renamed";
+  bridge->AddFlutterSemanticsNodeUpdate(child);
+  bridge->CommitUpdates();
+  EXPECT_EQ(bridge->GetFlutterPlatformNodeDelegateFromID(42).lock(), delegate);
+  EXPECT_EQ(delegate->GetName(), "renamed");
+  EXPECT_THAT(bridge->accessibility_events,
+              Contains(ui::AXEventGenerator::Event::NAME_CHANGED));
+}
+
 TEST(AccessibilityBridgeTest, AXTreeManagerTest) {
   std::shared_ptr<TestAccessibilityBridge> bridge =
       std::make_shared<TestAccessibilityBridge>();
